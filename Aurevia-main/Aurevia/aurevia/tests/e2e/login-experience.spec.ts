@@ -16,6 +16,7 @@ test('sign-in experience remains responsive and exposes the existing account con
 
 	for(const width of [320,360,375,390,412,430,768,1024,1280,1440,1920]){
 		await page.setViewportSize({width,height:width<600?844:900});
+		await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
 		expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`horizontal overflow at ${width}px`).toBe(true);
 		await expect(card.getByLabel('Password',{exact:true})).toBeVisible();
 		const cardBounds=await card.boundingBox();

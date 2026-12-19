@@ -68,15 +68,34 @@ export async function dismissInstallPrompt(page:Page){
 export async function loginAs(page:Page,email:string,password:string,options:{acceptTerms?:boolean;secondFactorCode?:string}={}){
 	const loginIp=isolatedLoginIp();
 	const credentialRequestSummaries:string[]=[];
+	const callbackCsrfTokens:string[]=[];
+	const callbackCsrfCookieTokens:string[]=[];
+	const csrfResponseTokens:string[]=[];
+	const csrfResponseErrors:string[]=[];
+	const csrfResponseTasks:Promise<void>[]=[];
 	const addIsolatedLoginIp=(route:import('@playwright/test').Route)=>{
 		const postData=route.request().postData()||'';
 		const csrfTokens=new URLSearchParams(postData).getAll('csrfToken');
 		const cookieHeader=route.request().headers().cookie||'';
 		const csrfCookie=cookieHeader.match(/(?:__Host-|__Secure-)?next-auth\.csrf-token=([^;]+)/)?.[1];
 		const [cookieToken,cookieHash]=csrfCookie?decodeURIComponent(csrfCookie).split('|'): [];
+		callbackCsrfTokens.push(...csrfTokens);
+		callbackCsrfCookieTokens.push(cookieToken||'');
 		const expectedHash=cookieToken&&process.env.NEXTAUTH_SECRET?createHash('sha256').update(`${cookieToken}${process.env.NEXTAUTH_SECRET}`).digest('hex'):null;
 		credentialRequestSummaries.push(`Credential callback ${credentialRequestSummaries.length+1} includes ${csrfTokens.length} CSRF form values; all match cookie token: ${Boolean(csrfTokens.length&&csrfTokens.every(token=>token===cookieToken))}; CSRF cookie present: ${Boolean(csrfCookie)}; cookie hash valid for E2E secret: ${Boolean(cookieHash&&expectedHash===cookieHash)}.`);
 		return route.continue({headers:{...route.request().headers(),'x-forwarded-for':loginIp}});
+	};
+	const captureCsrfResponse=(response:import('@playwright/test').Response)=>{
+		if(!new URL(response.url()).pathname.endsWith('/api/auth/csrf'))return;
+		csrfResponseTasks.push((async()=>{
+			try{
+				const body=await response.json() as {csrfToken?:unknown};
+				if(typeof body.csrfToken==='string')csrfResponseTokens.push(body.csrfToken);
+				else csrfResponseErrors.push('CSRF endpoint response did not contain a token.');
+			}catch(error){
+				csrfResponseErrors.push(`Unable to read a CSRF endpoint response (${error instanceof Error?error.name:'UnknownError'}).`);
+			}
+		})());
 	};
 	const credentialResponses:string[]=[];
 	let sessionResponse='';
@@ -107,6 +126,7 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 	const administrator=[process.env.AUREVIA_E2E_ADMIN_EMAIL,process.env.AUREVIA_E2E_REVIEWER_EMAIL]
 		.some(knownEmail=>knownEmail?.toLowerCase()===email.toLowerCase());
 	page.on('response',captureCredentialResponse);
+	page.on('response',captureCsrfResponse);
 	await page.route(credentialCallback,addIsolatedLoginIp);
 	try{
 		await page.goto(administrator?'/admin/login':'/login');
@@ -139,6 +159,7 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 				return sessionEmail;
 			},{timeout:30000}).toBe(email.toLowerCase());
 		}catch{
+			await Promise.all(csrfResponseTasks);
 			const signInError=await page.locator(administrator?'.admin-login-card [role="alert"]':'.auth-signin-card [role="alert"]').textContent().catch(()=>null);
 			const browserSessionResponse=await page.evaluate(async()=>{
 				const response=await fetch('/api/auth/session',{cache:'no-store'});
@@ -181,7 +202,10 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 					storedSessionSummary='Stored security sessions could not be inspected.';
 				}
 			}
-			throw new Error(`An authenticated session was not established for ${email}.${signInError?` Sign-in response: ${signInError}`:''}${credentialRequestSummaries.length?` ${credentialRequestSummaries.join(' ')}`:''}${credentialResponses.length?` ${credentialResponses.join(' ')}`:''}${sessionResponse?` ${sessionResponse}`:''} ${browserSessionResponse} Browser auth cookies: ${browserCookieNames.join(', ')||'none'}.${storedSessionSummary?` ${storedSessionSummary}`:''}`);
+			const csrfResponseSummary=csrfResponseTokens.length
+				?`CSRF endpoint responses: ${csrfResponseTokens.length}; callback form token matched a fetched token: ${callbackCsrfTokens.some(token=>csrfResponseTokens.includes(token))}; latest fetched token matched callback cookie: ${csrfResponseTokens.at(-1)===callbackCsrfCookieTokens.at(-1)}.${csrfResponseErrors.length?` ${csrfResponseErrors.join(' ')}`:''}`
+				:csrfResponseErrors.length?csrfResponseErrors.join(' '):'No CSRF endpoint response was captured.';
+			throw new Error(`An authenticated session was not established for ${email}.${signInError?` Sign-in response: ${signInError}`:''}${credentialRequestSummaries.length?` ${credentialRequestSummaries.join(' ')}`:''}${credentialResponses.length?` ${credentialResponses.join(' ')}`:''}${csrfResponseSummary}${sessionResponse?` ${sessionResponse}`:''} ${browserSessionResponse} Browser auth cookies: ${browserCookieNames.join(', ')||'none'}.${storedSessionSummary?` ${storedSessionSummary}`:''}`);
 		}
 		if(options.acceptTerms!==false){
 			const consent=await page.request.get('/api/policy-consent');
@@ -203,6 +227,7 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 	}finally{
 		await page.unroute(credentialCallback,addIsolatedLoginIp);
 		page.off('response',captureCredentialResponse);
+		page.off('response',captureCsrfResponse);
 	}
 }
 
