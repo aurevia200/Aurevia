@@ -163,7 +163,6 @@ const passwordCredentialSelect={
   lastTotpCounter:true,
 } satisfies Prisma.UserSelect;
 export const authOptions:NextAuthOptions={
-  useSecureCookies:process.env.NODE_ENV==='production',
   session:{strategy:'jwt',maxAge:AUTH_SESSION_MAX_AGE_SECONDS},
   jwt:{maxAge:AUTH_SESSION_MAX_AGE_SECONDS},
   pages:{signIn:'/login'},
