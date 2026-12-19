@@ -145,7 +145,9 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 			await expect(replaceSession).toBeChecked();
 		}
 		await expect(loginCard.locator('button[type="submit"]')).toBeEnabled();
+		const credentialCallbackResponse=page.waitForResponse(response=>response.url().includes('/api/auth/callback/credentials'),{timeout:30000});
 		await passwordInput.press('Enter');
+		await credentialCallbackResponse;
 		try{
 			await expect.poll(async()=>{
 				const response=await page.request.get('/api/auth/session');
