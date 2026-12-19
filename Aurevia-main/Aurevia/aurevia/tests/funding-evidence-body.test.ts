@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {FundingEvidenceError,readBoundedRequestBody} from '@/lib/funding-evidence';
+import {readBoundedRequestBody} from '@/lib/funding-evidence';
 
 describe('bounded funding evidence request body',()=>{
 	it('accepts a body at the configured limit',async()=>{
@@ -13,7 +13,7 @@ describe('bounded funding evidence request body',()=>{
 			headers:{'content-length':'9'},
 			body:new Uint8Array([1,2,3]),
 		});
-		await expect(readBoundedRequestBody(request,8)).rejects.toMatchObject<Partial<FundingEvidenceError>>({status:413});
+		await expect(readBoundedRequestBody(request,8)).rejects.toMatchObject({status:413});
 	});
 
 	it('rejects a chunked body that exceeds the limit',async()=>{
@@ -30,6 +30,6 @@ describe('bounded funding evidence request body',()=>{
 			}),
 			duplex:'half',
 		} as RequestInit&{duplex:'half'});
-		await expect(readBoundedRequestBody(request,8)).rejects.toMatchObject<Partial<FundingEvidenceError>>({status:413});
+		await expect(readBoundedRequestBody(request,8)).rejects.toMatchObject({status:413});
 	});
 });
