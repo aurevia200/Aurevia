@@ -123,11 +123,26 @@ export default function Nav(){
   if(modeBusy)return;
   setModeBusy(true);setModeError('');
   try{
-   const response=await fetch('/api/account/mode',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({accountMode})});
-   if(!response.ok){setModeError('Mode update failed');return;}
-   await update();router.refresh();close();
-  }catch{setModeError('Mode update failed');}
-  finally{setModeBusy(false)}
+   let response:Response;
+   try{
+    response=await fetch('/api/account/mode',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({accountMode})});
+   }catch{
+    setModeError('Unable to reach the account service. Please try again.');
+    return;
+   }
+   const result=await response.json().catch(()=>null) as {error?:unknown}|null;
+   if(!response.ok){
+    setModeError(typeof result?.error==='string'?result.error:`Mode update failed (HTTP ${response.status}).`);
+    return;
+   }
+   try{
+    await update();
+   }catch{
+    setModeError('The account mode changed, but your session could not refresh. Reload the page.');
+    return;
+   }
+   router.refresh();close();
+  }finally{setModeBusy(false)}
  }
  async function logout(){
   close();setLoggingOut(true);
