@@ -38,3 +38,22 @@ export function getCurrentPrivacyPolicy(now=new Date()){
 		orderBy:[{publishedAt:'desc'},{createdAt:'desc'}],
 	});
 }
+
+export function getCurrentPublishedPolicyDocuments(now=new Date()){
+	return db.managedNotice.findMany({
+		where:{
+			type:{in:[
+				ManagedNoticeType.TERMS,ManagedNoticeType.PRIVACY,ManagedNoticeType.RISK_DISCLOSURE,
+				ManagedNoticeType.AML_KYC,ManagedNoticeType.DEPOSIT_WITHDRAWAL,ManagedNoticeType.PLATFORM_USAGE,
+				ManagedNoticeType.COOKIE_POLICY,ManagedNoticeType.TRADING_AGREEMENT,
+			]},
+			status:ManagedNoticeStatus.PUBLISHED,
+			enabled:true,
+			visibility:{in:[NoticeVisibility.USERS,NoticeVisibility.MANDATORY_ACCEPTANCE]},
+			OR:[{startsAt:null},{startsAt:{lte:now}}],
+			AND:[{OR:[{endsAt:null},{endsAt:{gt:now}}]}],
+		},
+		orderBy:[{type:'asc'},{publishedAt:'desc'},{createdAt:'desc'}],
+		select:{type:true,title:true,content:true,version:true,publishedAt:true,startsAt:true,endsAt:true},
+	});
+}

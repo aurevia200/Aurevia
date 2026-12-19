@@ -15,7 +15,6 @@ const preferencesSchema=z.object({
 	smsEnabled:z.boolean().optional(),
 	tradingAlerts:z.boolean().optional(),
 	accountAlerts:z.boolean().optional(),
-	marketingAnnouncements:z.boolean().optional(),
 }).strict().refine(value=>Object.keys(value).length>0);
 
 async function loadPreferences(userId:string){
@@ -26,14 +25,14 @@ async function loadPreferences(userId:string){
 			create:{userId},
 			select:{
 				emailEnabled:true,smsEnabled:true,tradingAlerts:true,securityAlerts:true,
-				accountAlerts:true,marketingAnnouncements:true,
+				accountAlerts:true,
 			},
 		}),
 		db.user.findUnique({where:{id:userId},select:{status:true,phone:true,phoneVerified:true}}),
 	]);
 	const config=getServerConfiguration();
 	return {
-		preferences:{...preferences,securityAlerts:true},
+		preferences:{...preferences,marketingAnnouncements:false,securityAlerts:true},
 		accountStatus:user?.status??null,
 		availability:{
 			email:config.email.configured,
@@ -77,7 +76,7 @@ export async function PATCH(request:Request){
 			create:{userId:user.id,...input},
 			select:{
 				emailEnabled:true,smsEnabled:true,tradingAlerts:true,securityAlerts:true,
-				accountAlerts:true,marketingAnnouncements:true,
+				accountAlerts:true,
 			},
 		});
 		return NextResponse.json({ok:true,preferences:{...preferences,securityAlerts:true}},{headers:privateHeaders});

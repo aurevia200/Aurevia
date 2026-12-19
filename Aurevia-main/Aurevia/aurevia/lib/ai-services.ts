@@ -35,7 +35,7 @@ export const AI_FEATURE_NAMES=[
 export type AiFeatureName=(typeof AI_FEATURE_NAMES)[number];
 
 export const AI_SERVICE_FEATURES:Record<AiFeatureName,{label:string;description:string}>={
-	customer_support:{label:'Customer support',description:'Nova platform help and user account workflow assistance.'},
+	customer_support:{label:'Customer support',description:'Aurevia AI platform help and user account workflow assistance.'},
 	investment_research:{label:'Investment education',description:'General education and user-scoped portfolio exposure explanations.'},
 	smart_onboarding:{label:'Smart onboarding',description:'Plain-language guidance from verified profile and account-tier checklist state.'},
 	trading_journal:{label:'Trading journal reflection',description:'Descriptive reflection on aggregated closed-trade outcomes; not a strategy or trade recommendation.'},

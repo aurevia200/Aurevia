@@ -126,12 +126,12 @@ describe('single-administrator REAL funding route',()=>{
 		expect(mocks.postGrossCreditWithFee).not.toHaveBeenCalled();
 	});
 
-	it('allows deposit review without optional screenshot evidence',async()=>{
+	it('blocks deposit credit when payment evidence is missing',async()=>{
 		currentFunding=makeRequest({receiptKey:null});
 		const response=await PATCH(reviewRequest('APPROVED'));
-		expect(response.status).toBe(200);
-		expect(currentFunding).toMatchObject({status:FundingStatus.APPROVED,approvalInitiatedById:'admin-1'});
-		expect(mocks.postGrossCreditWithFee).toHaveBeenCalledOnce();
+		expect(response.status).toBe(409);
+		expect(currentFunding).toMatchObject({status:FundingStatus.PENDING_REVIEW,approvalInitiatedById:null});
+		expect(mocks.postGrossCreditWithFee).not.toHaveBeenCalled();
 	});
 
 	it('allows the primary administrator to complete a legacy staged approval',async()=>{

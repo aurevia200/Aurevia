@@ -45,11 +45,11 @@ vi.mock('@/lib/market-data-service',()=>({
 }));
 vi.mock('@/lib/config/env',()=>({getServerConfiguration:()=>({marketData:{twelveDataApiKey:'test'},execution:{}})}));
 vi.mock('@/lib/config',()=>({getSupportContact:()=>({email:'support@example.test'})}));
-vi.mock('@/lib/openai-client',()=>({NOVA_SYSTEM_PROMPT:'Nova system prompt',openAiChat:mocks.openAiChat}));
+vi.mock('@/lib/openai-client',()=>({AUREVIA_AI_SYSTEM_PROMPT:'Aurevia AI system prompt',openAiChat:mocks.openAiChat}));
 vi.mock('@/lib/display-copy',()=>({removeSimulatedLabels:(value:string)=>value}));
 vi.mock('@/lib/rate-limit',()=>({rateLimit:mocks.rateLimit}));
 
-import {POST} from '@/app/api/support/nova/route';
+import {POST} from '@/app/api/support/assistant/route';
 
 const candles=Array.from({length:60},(_,index)=>{
 	const close=100+index;
@@ -57,7 +57,7 @@ const candles=Array.from({length:60},(_,index)=>{
 });
 
 function request(question:string,history?:Array<{role:'user'|'assistant';content:string}>){
-	return new Request('https://aurevia.test/api/support/nova',{
+	return new Request('https://aurevia.test/api/support/assistant',{
 		method:'POST',
 		headers:{'content-type':'application/json'},
 		body:JSON.stringify({question,history}),
@@ -100,7 +100,7 @@ beforeEach(()=>{
 
 afterEach(()=>vi.restoreAllMocks());
 
-describe('Nova financial and platform intelligence',()=>{
+describe('Aurevia AI financial and platform intelligence',()=>{
 	it('uses provider quotes and external candles for a BTC market analysis',async()=>{
 		const {response,body}=await ask('Analyze BTC market on 1d');
 
@@ -113,7 +113,7 @@ describe('Nova financial and platform intelligence',()=>{
 		expect(mocks.history).toHaveBeenCalledOnce();
 	});
 
-	it('accepts a fresh Binance quote as external market data for Nova',async()=>{
+	it('accepts a fresh Binance quote as external market data for Aurevia AI',async()=>{
 		mocks.quote.mockResolvedValueOnce({
 			price:68_000,change:1_000,changePercent:1.5,updatedAt:new Date().toISOString(),
 			source:'Binance',isStale:false,asset:{id:'BTC',name:'Bitcoin USD',currency:'USD'},
@@ -246,7 +246,7 @@ describe('Nova financial and platform intelligence',()=>{
 		]);
 		expect(body.aiAssisted).toBe(true);
 		expect(mocks.openAiChat).toHaveBeenCalledWith(expect.arrayContaining([
-			expect.objectContaining({role:'system',content:expect.stringContaining('Nova system prompt')}),
+			expect.objectContaining({role:'system',content:expect.stringContaining('Aurevia AI system prompt')}),
 			expect.objectContaining({role:'user',content:'Explain a limit order.'}),
 			expect.objectContaining({role:'assistant',content:'A limit order controls the worst acceptable execution price.'}),
 			expect.objectContaining({role:'user',content:'Give me an example.'}),

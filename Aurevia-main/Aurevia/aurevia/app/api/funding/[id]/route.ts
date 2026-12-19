@@ -14,7 +14,8 @@ export async function GET(_req:Request,{params}:{params:Promise<{id:string}>}){
 		if(!funding)return NextResponse.json({error:'Transaction not found.'},{status:404});
 		const history=await db.auditLog.findMany({where:{entity:'FUNDING',entityId:funding.id},select:{action:true,createdAt:true,actor:{select:{name:true,role:true}}},orderBy:{createdAt:'asc'}});
 		const approval=history.filter(item=>item.action==='FUNDING_APPROVED'||item.action==='BTC_DEPOSIT_APPROVED'||item.action==='WITHDRAWAL_APPROVE').at(-1);
-		const {receiptKey,withdrawalDestinationSnapshot,...safeFunding}=funding;
+		const {receiptKey,withdrawalDestinationSnapshot,adminNote,...safeFunding}=funding;
+		void adminNote;
 		const status=approval&&(funding.status===FundingStatus.PENDING||funding.status===FundingStatus.PENDING_REVIEW)?FundingStatus.APPROVED:funding.status;
 		return NextResponse.json(jsonSafe({transaction:{...safeFunding,status,reviewedAt:safeFunding.reviewedAt||approval?.createdAt||null,aureviaExchangeId:currentUser.aureviaExchangeId,withdrawalDestination:withdrawalDestinationSnapshot||funding.withdrawalDestination,hasEvidence:!!receiptKey},history}),{headers:{'Cache-Control':'private, no-store'}});
 	}catch{

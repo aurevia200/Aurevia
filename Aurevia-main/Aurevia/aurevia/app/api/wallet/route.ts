@@ -31,11 +31,13 @@ const schema=z.object({
 
 const reservingStatuses=[FundingStatus.PENDING,FundingStatus.PENDING_REVIEW,FundingStatus.APPROVED,FundingStatus.PROCESSING];
 
-export async function GET(){
+export async function GET(request:Request){
 	try{
 		const user=await requireUser();
 		const currentUser=await db.user.findUnique({where:{id:user.id},select:{accountMode:true,status:true,aureviaExchangeId:true}});
 		if(!currentUser||currentUser.status!=='ACTIVE')return NextResponse.json({error:'Wallet account is unavailable.'},{status:403});
+		const requestedMode=new URL(request.url).searchParams.get('accountMode');
+		if(requestedMode&&requestedMode!==currentUser.accountMode)return NextResponse.json({error:'Wallet account mode does not match your active account.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
 		await ensureUserLedger(db,user.id,currentUser.accountMode,'USD');
 		if(currentUser.accountMode===AccountMode.DEMO){
 			const account=await db.ledgerAccount.findUnique({where:{code:`USER:${user.id}:${AccountMode.DEMO}:USD`},select:{id:true,currency:true}});

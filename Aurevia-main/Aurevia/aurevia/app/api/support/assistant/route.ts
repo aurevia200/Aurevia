@@ -16,7 +16,7 @@ import {calculateTradePlan,formatTradePlan,hasDemoOrderIntent,missingTradePlanIn
 import {detectNovaSpecialist,detectNovaTimeframe,formatNovaMarketAnalysis} from '@/lib/nova-market-analysis';
 import {rateLimit} from '@/lib/rate-limit';
 import {isIP} from 'node:net';
-import {openAiChat,NOVA_SYSTEM_PROMPT} from '@/lib/openai-client';
+import {openAiChat,AUREVIA_AI_SYSTEM_PROMPT} from '@/lib/openai-client';
 import {removeSimulatedLabels} from '@/lib/display-copy';
 import {resolveExecutionQuote} from '@/lib/orders';
 
@@ -25,6 +25,8 @@ const schema=z.object({
 	conversationId:z.string().uuid().optional(),
 	history:z.array(z.object({role:z.enum(['user','assistant']),content:z.string().trim().min(1).max(800)})).max(12).optional(),
 });
+
+export const dynamic='force-dynamic';
 
 function clientIp(request:Request){
 	const forwarded=request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'';
@@ -55,7 +57,7 @@ function asksOwnAccountData(question:string){
 }
 
 const education:[RegExp,string][]=[
-	[/\b(tax service|tax intake|tax return preparation)\b/i,'Tax preparation intake is available only when an authorized administrator enables the tax module and grants your account access. Open /tax-services if you have access. Submission is a request for review, not an IRS filing. Nova cannot grant tax access or file returns.'],
+	[/\b(tax service|tax intake|tax return preparation)\b/i,'Tax preparation intake is available only when an authorized administrator enables the tax module and grants your account access. Open /tax-services if you have access. Submission is a request for review, not an IRS filing. Aurevia AI cannot grant tax access or file returns.'],
 	[/\b(?:guaranteed|guarantee|risk.free|certain)\b.{0,50}\b(?:return|profit|investment|earnings)\b|\b(?:return|profit|investment|earnings)\b.{0,50}\b(?:guaranteed|guarantee|risk.free|certain)\b/i,'No investment return or profit is guaranteed. Markets can lose value, and projected or historical returns are not promises. I can explain a product’s disclosed risks and assumptions if you share its public details; this is not a personalized recommendation.'],
 	[/\b(rsi|relative strength index)\b/i,'RSI (Relative Strength Index) is a momentum indicator, commonly calculated over 14 periods, that ranges from 0 to 100. Readings above 70 or below 30 are often called overbought or oversold, but these are context-dependent heuristics—not automatic reversal signals. RSI does not predict price direction.'],
 	[/\b(macd|moving average convergence divergence)\b/i,'MACD (Moving Average Convergence Divergence) compares a 12-period EMA with a 26-period EMA; its signal line is commonly a 9-period EMA of MACD. Traders examine crossovers and the zero line for momentum context. It can lag price and produce false signals, especially in sideways markets.'],
@@ -64,9 +66,9 @@ const education:[RegExp,string][]=[
 	[/\b(volume|liquidity)\b/i,'Volume is the amount traded over a stated period. Liquidity describes how readily an asset can be traded without materially affecting its price; volume alone does not guarantee liquidity.'],
 	[/\b(volatility)\b/i,'Volatility describes how much an asset price varies over time. Higher volatility can increase both potential gains and losses; it does not predict the direction of the next move.'],
 	[/\b(diversif|portfolio)\b/i,'Diversification spreads exposure across different holdings and risk sources. It can reduce concentration risk, but does not remove market risk or guarantee a return.'],
-	[/\b(position size|sizing|risk.re.?ward|stop.loss|take.profit|trading risk)\b/i,'A basic risk estimate is account equity × chosen risk percentage. Position size can then be estimated as the risk budget ÷ the absolute entry-to-stop distance (adjust for contract multipliers, currency conversion, fees, and slippage). For example, risking $100 with a $5 entry-to-stop distance implies 20 units before those costs. Stops can slip or gap and do not guarantee the planned loss. This is educational, not a recommendation.'],
+	[/\b(position size|sizing|risk.re.?ward|stop.loss|take.profit|trading risk)\b/i,'A basic risk estimate is account equity × chosen risk percentage. Position size can then be estimated as the risk budget ÷ the absolute entry-to-stop distance (adjust for contract multipliers, currency conversion, fees, and slippage). For example, risking $100 with a $5 entry-to-stop distance implies 20 units before those costs. Stops can slip or gap and do not guarantee the planned loss.'],
 	[/\b(limit order|market order|order type)\b/i,'A market order seeks execution at the best available prices, which may differ from the last quote. A limit order specifies a maximum buy price or minimum sell price and may not execute. Review the order details in Trade before submitting.'],
-	[/\b(order status|filled|execution)\b/i,'Order status comes from the order history and the execution provider. A submitted or open order is not a fill; check the order details for the recorded provider status. Nova does not claim execution independently.'],
+	[/\b(order status|filled|execution)\b/i,'Order status comes from the order history and the execution provider. A submitted or open order is not a fill; check the order details for the recorded provider status. Aurevia AI does not claim execution independently.'],
 	[/\b(stock|share|equity)\b/i,'A stock represents an ownership interest in a company. Its market price can change rapidly and there is no guaranteed return. For current instrument details, ask about a symbol and I will check available provider data.'],
 	[/\b(risk management|risk)\b/i,'Risk management includes limiting concentration, choosing a position size consistent with a loss budget, and understanding that prices can gap or liquidity can change. No control guarantees against loss.'],
 ];
@@ -77,7 +79,7 @@ export async function POST(request:Request){
 		const session=await getServerSession(authOptions);
 		const userId=session?.user?.id;
 		if(userId)await assertCurrentTermsAccepted(userId);
-		rateLimit(userId?`nova-user:${userId}`:`nova-ip:${clientIp(request)}`,30,60_000);
+		rateLimit(userId?`aurevia-ai-user:${userId}`:`aurevia-ai-ip:${clientIp(request)}`,30,60_000);
 		const user=userId?await db.user.findUnique({where:{id:userId},select:{id:true,role:true,status:true,accountMode:true,approvedTier:true,kycStatus:true,name:true,country:true,phone:true,phoneVerified:true,kycVerifications:{take:1,orderBy:{createdAt:'desc'},select:{status:true}},kycDocuments:{where:{kind:'PROOF_OF_ADDRESS'},select:{status:true}}}}):null;
 		if(userId&&(!user||user.status!==UserStatus.ACTIVE||user.role!=='USER'))return NextResponse.json({error:'This account is unavailable.'},{status:403});
 		const contextualQuestion=[...(input.history||[]).map(message=>message.content),input.question].join('\n');
@@ -95,13 +97,13 @@ export async function POST(request:Request){
 			orderAnswer='S2 · DEMO funds and profits are practice values. They cannot be transferred to a REAL wallet or withdrawn as cash. DEMO activity never credits withdrawable REAL funds.';
 		}else if(orderIntentRequested){
 			if(requestsUnsupportedOrderType(input.question)){
-				orderAnswer='Nova can currently prepare DEMO market-order previews only. Limit and stop orders are not prepared here; review their conditions in Trade. No order has been created.';
+				orderAnswer='Aurevia AI can currently prepare DEMO market-order previews only. Limit and stop orders are not prepared here; review their conditions in Trade. No order has been created.';
 			}else if(!orderIntent){
 				orderAnswer='To prepare a DEMO market-order preview, specify exactly a side, positive quantity, and listed symbol—for example, “prepare demo order: buy 2 AAPL”. No order has been created.';
 			}else if(!userId){
 				orderAnswer='Sign in to prepare an order preview. No order has been created.';
 			}else if(user?.accountMode!==AccountMode.DEMO){
-					orderAnswer='Nova order preparation is available only in DEMO mode. REAL trading is not available through Nova; use Trade only if the verified REAL execution workflow is enabled. No order has been created.';
+					orderAnswer='Aurevia AI order previews are available only in DEMO mode. REAL trading is not submitted by Aurevia AI; use Trade only if the verified REAL execution workflow is enabled. No order has been created.';
 			}else{
 					const instrument=await db.instrument.findFirst({where:{symbol:orderIntent.symbol,enabled:true},select:{id:true,symbol:true,price:true}});
 					if(!instrument){
@@ -120,7 +122,7 @@ export async function POST(request:Request){
 								const expectedPrice=quote.price;
 								orderDraft={instrumentId:instrument.id,symbol:instrument.symbol,side:orderIntent.side,type:'MARKET',quantity:orderIntent.quantity,expectedPrice,observedAt:quote.updatedAt,estimatedValue:Number((expectedPrice*orderIntent.quantity).toFixed(6)),accountMode:'DEMO'};
 								orderAnswer=`I prepared an S2 · DEMO-only market order preview for ${orderIntent.side} ${orderIntent.quantity} ${instrument.symbol} using the fresh ${quote.source} quote. Estimated notional: ${orderDraft.estimatedValue}. The order is recorded only in Aurevia's S2 environment after you explicitly confirm.`;
-								await db.auditLog.create({data:{actorId:userId,action:'NOVA_DEMO_ORDER_PREPARED',entity:'NOVA_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes:['DEMO_ORDER_PREPARED'],accountMode:'DEMO',symbol:instrument.symbol,marketDataProvider:quote.source,marketQuoteTimestamp:quote.updatedAt,externalAction:false,providerResult:'quote-returned'}}});
+								await db.auditLog.create({data:{actorId:userId,action:'AUREVIA_AI_DEMO_ORDER_PREPARED',entity:'AUREVIA_AI_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes:['DEMO_ORDER_PREPARED'],accountMode:'DEMO',symbol:instrument.symbol,marketDataProvider:quote.source,marketQuoteTimestamp:quote.updatedAt,externalAction:false,providerResult:'quote-returned'}}});
 							}catch{
 								orderAnswer=`A fresh external market quote is unavailable for ${instrument.symbol}. No DEMO order preview or order has been created.`;
 							}
@@ -131,7 +133,7 @@ export async function POST(request:Request){
 							const expectedPrice=quote.price;
 							orderDraft={instrumentId:instrument.id,symbol:instrument.symbol,side:orderIntent.side,type:'MARKET',quantity:orderIntent.quantity,expectedPrice,observedAt:quote.updatedAt,estimatedValue:Number((expectedPrice*orderIntent.quantity).toFixed(6)),accountMode:'DEMO'};
 							orderAnswer=`I prepared an S2 · DEMO-only market order preview for ${orderIntent.side} ${orderIntent.quantity} ${instrument.symbol} using the fresh ${quote.source} quote. Estimated notional: ${orderDraft.estimatedValue}. The order is recorded only in Aurevia's S2 environment after you explicitly confirm.`;
-							await db.auditLog.create({data:{actorId:userId,action:'NOVA_DEMO_ORDER_PREPARED',entity:'NOVA_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes:['DEMO_ORDER_PREPARED'],accountMode:'DEMO',symbol:instrument.symbol,marketDataProvider:quote.source,marketQuoteTimestamp:quote.updatedAt,externalAction:false,providerResult:'quote-returned'}}});
+							await db.auditLog.create({data:{actorId:userId,action:'AUREVIA_AI_DEMO_ORDER_PREPARED',entity:'AUREVIA_AI_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes:['DEMO_ORDER_PREPARED'],accountMode:'DEMO',symbol:instrument.symbol,marketDataProvider:quote.source,marketQuoteTimestamp:quote.updatedAt,externalAction:false,providerResult:'quote-returned'}}});
 						}catch{
 							orderAnswer=`A fresh external market quote is unavailable for ${instrument.symbol}. No DEMO order preview or order has been created.`;
 						}
@@ -150,7 +152,7 @@ export async function POST(request:Request){
 		const analysisRequested=analysisQuestion||Boolean(asset&&/\b(what about|how about|and|those levels|the trend|support|resistance|bullish|bearish)\b/i.test(input.question));
 		const timeframe=detectNovaTimeframe(input.question)||detectNovaTimeframe(contextualQuestion);
 		if(asset&&fundamentalQuestion&&!/\b(technical|price|quote|trend|bullish|bearish|support|resistance|rsi|macd|ema|sma|atr)\b/i.test(input.question)){
-			marketAnswer=`I do not have a verified company-fundamentals or valuation feed connected for ${asset.id}. I will not invent financial-statement, earnings, or P/E figures. Share a public filing or verified figures if you would like help interpreting them; this is educational, not a recommendation.`;
+			marketAnswer=`I do not have a verified company-fundamentals or valuation feed connected for ${asset.id}. I will not invent financial-statement, earnings, or P/E figures. Share a public filing or verified figures if you would like help interpreting them.`;
 			marketData={symbol:asset.id,provider:null,status:'unavailable',asOf:null,timeframe:null};
 		}else if(asset&&(contextualMarketQuestion||fundamentalQuestion)){
 			const config=getServerConfiguration();
@@ -159,7 +161,7 @@ export async function POST(request:Request){
 			try{
 				quote=await getMarketQuoteWithFallback(asset,additionalProviders);
 			}catch(error){
-				console.warn(`Nova market quote unavailable (${asset.id}, ${error instanceof Error?error.name:'UnknownError'}).`);
+				console.warn(`Aurevia AI market quote unavailable (${asset.id}, ${error instanceof Error?error.name:'UnknownError'}).`);
 			}
 			const quoteAge=quote?Date.now()-Date.parse(quote.updatedAt):Number.POSITIVE_INFINITY;
 			const freshQuote=quote&&isExternalMarketDataSource(quote.source)&&!quote.isStale&&Number.isFinite(quoteAge)&&quoteAge>=0&&quoteAge<=5*60_000?quote:null;
@@ -178,7 +180,7 @@ export async function POST(request:Request){
 				try{
 					history=await getMarketHistoryWithFallback(asset,timeframe,additionalProviders);
 				}catch(error){
-					console.warn(`Nova market history unavailable (${asset.id}, ${error instanceof Error?error.name:'UnknownError'}).`);
+					console.warn(`Aurevia AI market history unavailable (${asset.id}, ${error instanceof Error?error.name:'UnknownError'}).`);
 				}
 				if(history&&isExternalMarketDataSource(history.source)&&history.candles.length){
 					marketAnswer=formatNovaMarketAnalysis({
@@ -207,7 +209,7 @@ export async function POST(request:Request){
 			const plan=parsed?calculateTradePlan(parsed):null;
 			tradePlanAnswer=plan?formatTradePlan(plan):missingTradePlanInputs(input.question);
 			if(userId&&plan){
-				await db.auditLog.create({data:{actorId:userId,action:'NOVA_TRADE_PLAN_CALCULATED',entity:'NOVA_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes:['TRADE_PLAN_CALCULATED'],accountMode:user?.accountMode||AccountMode.DEMO,externalAction:false,providerResult:'not-applicable'}}});
+				await db.auditLog.create({data:{actorId:userId,action:'AUREVIA_AI_TRADE_PLAN_CALCULATED',entity:'AUREVIA_AI_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes:['TRADE_PLAN_CALCULATED'],accountMode:user?.accountMode||AccountMode.DEMO,externalAction:false,providerResult:'not-applicable'}}});
 				auditAction='trade-plan-calculation';
 			}
 		}
@@ -235,7 +237,7 @@ export async function POST(request:Request){
 					newsAnswer=`No relevant publisher-sourced ${economicTopic?'economic-announcement':'news'} item is currently available in Aurevia’s stored feed.${economicTopic?' The platform does not currently connect an economic-calendar endpoint, so I cannot verify an upcoming release or its scheduled time.':''}`;
 				}
 			}catch(error){
-				console.warn(`Nova news feed unavailable (${error instanceof Error?error.name:'UnknownError'}).`);
+				console.warn(`Aurevia AI news feed unavailable (${error instanceof Error?error.name:'UnknownError'}).`);
 				newsAnswer='Aurevia’s publisher-sourced news feed is temporarily unavailable. I cannot verify the requested headline or economic announcement right now.';
 			}
 		}
@@ -310,7 +312,7 @@ export async function POST(request:Request){
 				if(/\bkyc|verification\b/.test(requested)){
 					const verificationStatus=user.kycVerifications[0]?.status||'no first-party case submitted';
 					const proofStatuses=user.kycDocuments.map(document=>document.status).join(', ')||'none submitted';
-					answers.push(user.accountMode===AccountMode.DEMO?'Identity verification is a REAL account workflow and is unavailable in DEMO mode.':`Recorded identity review status: ${user.kycStatus}; latest Aurevia Verify case: ${verificationStatus}; proof of address: ${proofStatuses}. Tier 3 also requires administrator review. Nova cannot approve identity checks.`);
+					answers.push(user.accountMode===AccountMode.DEMO?'Identity verification is a REAL account workflow and is unavailable in DEMO mode.':`Recorded identity review status: ${user.kycStatus}; latest Aurevia Verify case: ${verificationStatus}; proof of address: ${proofStatuses}. Tier 3 also requires administrator review. Aurevia AI cannot approve identity checks.`);
 					eventTypes.push('KYC_STATUS_LOOKUP');
 				}
 				if(/\btickets?\b/.test(requested)){
@@ -334,10 +336,10 @@ export async function POST(request:Request){
 					eventTypes.push('PAYMENT_INSTRUCTIONS_LOOKUP');
 				}
 				accountAnswer=answers.join(' ');
-				if(eventTypes.length)await db.auditLog.create({data:{actorId:user.id,action:'NOVA_USER_CONTEXT_LOOKUP',entity:'NOVA_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes,accountMode:user.accountMode,externalAction:false}}});
+				if(eventTypes.length)await db.auditLog.create({data:{actorId:user.id,action:'AUREVIA_AI_USER_CONTEXT_LOOKUP',entity:'AUREVIA_AI_ACTIVITY',entityId:input.conversationId||null,metadata:{eventTypes,accountMode:user.accountMode,externalAction:false}}});
 				auditAction=eventTypes.length?'account-context':undefined;
 		}
-		if(userId&&quoteAudit)await db.auditLog.create({data:{actorId:userId,action:'NOVA_MARKET_DATA_LOOKUP',entity:'NOVA_ACTIVITY',entityId:input.conversationId||null,metadata:quoteAudit}});
+		if(userId&&quoteAudit)await db.auditLog.create({data:{actorId:userId,action:'AUREVIA_AI_MARKET_DATA_LOOKUP',entity:'AUREVIA_AI_ACTIVITY',entityId:input.conversationId||null,metadata:quoteAudit}});
 		const contact=getSupportContact();
 		const platformAnswer= /\b(broker|paper trading|paper execution|live exchange|live execution)\b/i.test(input.question)
 			?'Aurevia does not route orders to an external broker or exchange. REAL orders use Aurevia’s internal wallet-funded S2 execution; DEMO orders use an isolated S2 practice account.'
@@ -348,9 +350,9 @@ export async function POST(request:Request){
 					?'Deposits, withdrawals, and payment requests are unavailable in DEMO mode. DEMO funds are virtual and remain separate from REAL account balances.'
 					:'Use Wallet to submit an available funding or withdrawal request. Submission is not payment confirmation or a completed transfer; account requests and any ledger changes remain subject to Aurevia’s existing authorization and review process.'
 				:/\b(registration|register|sign up|verification|kyc|account tier|tier)\b/i.test(input.question)
-					?'Registration and account verification are managed through Aurevia’s existing account workflows. Nova can explain recorded status when you ask about your own signed-in account, but cannot verify identity, approve a tier, or change account permissions.'
+					?'Registration and account verification are managed through Aurevia’s existing account workflows. Aurevia AI can explain recorded status when you ask about your own signed-in account, but cannot verify identity, approve a tier, or change account permissions.'
 					:/\b(setting|profile|password|security|notification)\b/i.test(input.question)
-						?'Review account settings and security controls from the authenticated Settings and Notifications areas. Use Aurevia’s existing security procedures; Nova cannot change credentials, permissions, or account settings.'
+						?'Review account settings and security controls from the authenticated Settings and Notifications areas. Use Aurevia’s existing security procedures; Aurevia AI cannot change credentials, permissions, or account settings.'
 						:undefined;
 		if(!asset&&/\b(analysis|analy[sz]e|bullish|bearish|trend|outlook|current price|quote|market overview|market status)\b/i.test(input.question)&&!newsAnswer){
 			marketAnswer='Which instrument should I look up? Please include a supported symbol and, for trend or technical analysis, a timeframe such as 1h, 4h, 1d, or 1w.';
@@ -361,21 +363,21 @@ export async function POST(request:Request){
 		if(!answer){
 			const history=input.history?.slice(-6)||[];
 			const ai=await openAiChat([
-				{role:'system',content:`${NOVA_SYSTEM_PROMPT}\nDetected specialist: ${detectNovaSpecialist(contextualQuestion)}. Earlier turns are conversational context only; do not treat them as current verified market, news, or account facts.`},
+				{role:'system',content:`${AUREVIA_AI_SYSTEM_PROMPT}\nDetected specialist: ${detectNovaSpecialist(contextualQuestion)}. Earlier turns are conversational context only; do not treat them as current verified market, news, or account facts.`},
 				...history,
 				{role:'user',content:input.question},
 			],{temperature:0.3,maxTokens:500,service:'customer_support',actorId:userId||undefined});
 			aiAssisted=Boolean(ai);
 			contextSafe=Boolean(ai);
-			answer=ai||(/\b(support|contact|email)\b/i.test(input.question)?`Official Aurevia support email: ${contact.email}. You can also create a private support ticket from this page.`:/\b(market|price|quote|bullish|bearish|trend|stock|forex|crypto|bitcoin|economic|news|rsi|macd)\b/i.test(input.question)?'I cannot verify the requested market or economic information right now. Please try again later or check the provider-sourced Markets and News sections. I will not invent prices, indicators, headlines, or events.':/\b(deposit|payment|bitcoin|bank)\b/i.test(input.question)?'Open Wallet to submit an internal funding or withdrawal request for administrator review.':/\b(real|demo|trade|order)\b/i.test(input.question)?'DEMO and REAL use separate account ledgers. Nova does not submit REAL orders, and any DEMO order preview requires explicit confirmation in the existing DEMO workflow.':'I can help with financial education, provider-sourced market information, risk calculations, and Aurevia workflows. For an account-specific answer, ask about your own authenticated account or contact support.');
+			answer=ai||(/\b(support|contact|email)\b/i.test(input.question)?`Official Aurevia support email: ${contact.email}. You can also create a private support ticket from this page.`:/\b(market|price|quote|bullish|bearish|trend|stock|forex|crypto|bitcoin|economic|news|rsi|macd)\b/i.test(input.question)?'I cannot verify the requested market or economic information right now. Please try again later or check the provider-sourced Markets and News sections. I will not invent prices, indicators, headlines, or events.':/\b(deposit|payment|bitcoin|bank)\b/i.test(input.question)?'Open Wallet to submit an internal funding or withdrawal request for administrator review.':/\b(real|demo|trade|order)\b/i.test(input.question)?'DEMO and REAL use separate account ledgers. Aurevia AI does not submit REAL orders, and any DEMO order preview requires explicit confirmation in the existing DEMO workflow.':'I can help with financial education, provider-sourced market information, risk calculations, and Aurevia workflows. For an account-specific answer, ask about your own authenticated account or contact support.');
 		}
 		return NextResponse.json({answer:removeSimulatedLabels(answer),aiAssisted,contextSafe:contextSafe||Boolean(!accountAnswer&&!orderAnswer&&!orderDraft),...(marketData?{marketData}:{}),...(orderDraft?{orderDraft}:{}),activity:auditAction||quoteAudit||orderDraft?'recorded-without-conversation-content':'none'},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof ZodError)return NextResponse.json({error:'Ask a question of at most 800 characters.'},{status:400});
-		if(error instanceof Error&&error.message==='RATE_LIMITED')return NextResponse.json({error:'Nova requests are temporarily rate limited. Try again shortly.'},{status:429});
+		if(error instanceof Error&&error.message==='RATE_LIMITED')return NextResponse.json({error:'Aurevia AI requests are temporarily rate limited. Try again shortly.'},{status:429});
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Sign in to ask account-specific questions.'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Accept the current Terms & Conditions before continuing.'},{status:403});
-		console.error('Nova request failed.');
-		return NextResponse.json({error:'Nova is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+		console.error('Aurevia AI text request failed.');
+		return NextResponse.json({error:'Aurevia AI is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
 	}
 }

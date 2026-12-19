@@ -46,6 +46,7 @@ vi.mock('@/lib/free-market-quotes',()=>({
 vi.mock('@/lib/paper-ledger-reconciliation',()=>({getWalletBackedPaperInstrumentIds:mocks.walletBackedPaperInstrumentIds}));
 
 import {GET} from '@/app/api/portfolio/route';
+const portfolioRequest=(accountMode?:AccountMode)=>new Request(`https://aurevia.test/api/portfolio${accountMode?`?accountMode=${accountMode}`:''}`);
 
 const paperPosition=(updatedAt:Date)=>({
 	id:'paper-position-1',
@@ -91,10 +92,17 @@ describe('portfolio route provider valuation',()=>{
 		mocks.marketQuote.mockResolvedValue({price:110,updatedAt:new Date().toISOString(),source:'Twelve Data',isStale:false});
 	});
 
+	it('rejects a portfolio request for a mode other than the authenticated account mode',async()=>{
+		const response=await GET(portfolioRequest(AccountMode.DEMO));
+
+		expect(response.status).toBe(409);
+		expect(mocks.positionFindMany).not.toHaveBeenCalled();
+	});
+
 	it('includes ledger-backed positions in portfolio value without changing wallet cash',async()=>{
 		mocks.positionFindMany.mockResolvedValue([paperPosition(new Date(Date.now()-120_000))]);
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -117,7 +125,7 @@ describe('portfolio route provider valuation',()=>{
 		mocks.positionFindMany.mockResolvedValue([paperPosition(new Date())]);
 		mocks.walletBackedPaperInstrumentIds.mockResolvedValue(new Set());
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(result.cashBalance).toBe('250');
@@ -132,7 +140,7 @@ describe('portfolio route provider valuation',()=>{
 		mocks.positionFindMany.mockResolvedValue([paperPosition(quotedAt)]);
 		mocks.marketQuote.mockResolvedValue({price:110,updatedAt:quotedAt.toISOString(),source:'Twelve Data',isStale:true});
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -151,7 +159,7 @@ describe('portfolio route provider valuation',()=>{
 		mocks.positionFindMany.mockResolvedValue([paperPosition(new Date())]);
 		mocks.marketQuote.mockRejectedValue(new Error('provider unavailable'));
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -163,7 +171,7 @@ describe('portfolio route provider valuation',()=>{
 		mocks.positionFindMany.mockResolvedValue([{...paperPosition(new Date()),providerName:null}]);
 		mocks.marketQuote.mockRejectedValue(new Error('provider unavailable'));
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -181,7 +189,7 @@ describe('portfolio route provider valuation',()=>{
 			price:110,updatedAt:new Date().toISOString(),source:'Aurevia Internal',isStale:false,
 		});
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -199,7 +207,7 @@ describe('portfolio route provider valuation',()=>{
 		mocks.positionFindMany.mockResolvedValue([{...paperPosition(new Date()),providerName:null}]);
 		mocks.marketQuote.mockRejectedValue(new Error('provider unavailable'));
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -214,7 +222,7 @@ describe('portfolio route provider valuation',()=>{
 	it('values REAL position P/L from a fresh provider quote',async()=>{
 		mocks.positionFindMany.mockResolvedValue([{...paperPosition(new Date()),providerName:null}]);
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);
@@ -235,7 +243,7 @@ describe('portfolio route provider valuation',()=>{
 		}]);
 		mocks.paperOrderCollateral.mockReturnValue({committed:new Prisma.Decimal(102)});
 
-		const response=await GET();
+		const response=await GET(portfolioRequest());
 		const result=await response.json();
 
 		expect(response.status).toBe(200);

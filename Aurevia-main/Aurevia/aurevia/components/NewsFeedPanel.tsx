@@ -34,7 +34,6 @@ type NewsAnalysis={
 	overallSentiment:'positive'|'neutral'|'negative'|'mixed';
 	summary:string;
 	articles:Array<{id:string;sentiment:'positive'|'neutral'|'negative'|'mixed';observation:string}>;
-	caveat:string;
 };
 type NewsArticleSource={id:string;title:string;canonicalUrl:string;publisher:string;publishedAt:string|null};
 
@@ -139,6 +138,7 @@ export default function NewsFeedPanel({compact=false}:{compact?:boolean}){
 				<div>
 					<p className="eyebrow">NEWS & UPDATES</p>
 					<h2 className="news-feed-title"><Newspaper size={20} aria-hidden="true"/> News & updates</h2>
+					{data?.stale&&<small className="muted" role="status">Last successful sync: {formatWhen(data.lastSuccessAt)||'unknown'}</small>}
 				</div>
 				<div className="news-feed-tools">
 					{!compact&&<button type="button" className="btn bg-white/5" onClick={()=>void analyzeNews()} disabled={analysisBusy}><Sparkles size={14}/>{analysisBusy?'Analyzing…':'Analyze sentiment'}</button>}
@@ -164,11 +164,9 @@ export default function NewsFeedPanel({compact=false}:{compact?:boolean}){
 					const source=analysisSources.find(item=>item.id===article.id);
 					return <li key={article.id}>{source?<a href={source.canonicalUrl} target="_blank" rel="noopener noreferrer">{source.publisher}: {source.title}</a>:null} · {article.sentiment}: {article.observation}</li>;
 				})}</ul>}
-				<p>{analysis.caveat} Sentiment is article framing, not a market signal or recommendation.</p>
-				{analysisIsStale&&<p role="status">One or more analyzed news sources may be stale; check the original publisher links.</p>}
+				{analysisIsStale&&<small role="status">One or more analyzed news sources may be stale; check the original publisher links.</small>}
 			</section>}
 
-			{data?.stale&&<p className="news-feed-banner" role="status">Source data may be outdated. Last successful sync: {formatWhen(data.lastSuccessAt)||'unknown'}.</p>}
 			{loading&&!data&&<p className="news-feed-state" role="status">Loading external headlines…</p>}
 			{error&&<p className="news-feed-state is-error" role="alert">{error} <button type="button" className="text-link" onClick={()=>void load(1,false)}>Retry</button></p>}
 			{!loading&&!error&&data&&data.items.length===0&&(

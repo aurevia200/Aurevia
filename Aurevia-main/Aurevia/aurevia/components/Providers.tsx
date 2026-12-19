@@ -20,7 +20,6 @@ import WorkspacePreferenceSync from '@/components/WorkspacePreferenceSync';
 
 export default function Providers({children,initialLocale,initialTheme,initialUserId,initialSession,initialDisplayCurrency,initialDisplayCurrencyMode,initialCountry}:{children:ReactNode;initialLocale:Locale;initialTheme:Theme;initialUserId:string|null;initialSession:Session|null|undefined;initialDisplayCurrency:DisplayCurrency;initialDisplayCurrencyMode:DisplayCurrencyMode;initialCountry:string|null}){
   const pathname=usePathname();
-  const isAuthenticationPage=['/login','/register','/admin/login','/forgot-password','/reset-password'].includes(pathname);
   const [queryClient]=useState(()=>new QueryClient({
     defaultOptions:{queries:{retry:false,staleTime:5_000,gcTime:5*60_000,refetchOnWindowFocus:true,refetchOnReconnect:true}},
   }));
@@ -35,7 +34,7 @@ export default function Providers({children,initialLocale,initialTheme,initialUs
             <LocaleProvider initialLocale={normalizeLocale(initialLocale)}>
               {children}
               <WorkspacePreferenceSync/>
-              <PwaInstallPrompt showInstallPrompt={!isAuthenticationPage}/>
+              <PwaInstallPrompt/>
               {!pathname.startsWith('/admin')&&<FloatingSupportChat/>}
             </LocaleProvider>
           </ThemeProvider>

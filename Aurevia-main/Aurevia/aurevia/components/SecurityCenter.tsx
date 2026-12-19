@@ -333,7 +333,6 @@ export default function SecurityCenter({email,twoFactorEnabled:initialTwoFactorE
 				<div className="flex flex-wrap gap-2"><button className="btn bg-gold text-black" type="submit" disabled={busy||!sessionPassword}>{busy?'Verifying…':needsSessionConfirmation?'Confirm session change':'Revoke session'}</button><button className="btn bg-white/5" type="button" disabled={busy} onClick={()=>setSessionAction(null)}>Cancel</button></div>
 			</form>}
 		</article>
-		<div className="account-callout security-center-notice"><span>Security alerts are recorded in your Aurevia notifications. Approximate location is not shown because reliable location data is not available.</span></div>
 		<p className="security-center-account">Account: {email}</p>
 	</section>;
 }

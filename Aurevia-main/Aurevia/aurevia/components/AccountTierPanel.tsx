@@ -3,7 +3,7 @@
 import {FormEvent,useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
 import {useSession} from 'next-auth/react';
-import {BadgeCheck,Check,Clock3,Crown,LockKeyhole,MailCheck,ShieldCheck,Sparkles,UserRound} from 'lucide-react';
+import {BadgeCheck,Check,Clock3,Crown,LockKeyhole,ShieldCheck,Sparkles,UserRound} from 'lucide-react';
 import Nav from '@/components/Nav';
 import OnboardingAssistant from '@/components/OnboardingAssistant';
 
@@ -15,9 +15,9 @@ type TierData={
 	requests:TierRequest[];
 };
 const tiers=[
-	{number:1,title:'Registered account',icon:UserRound,description:'Sign in, use your dashboard, and manage core account features.'},
-	{number:2,title:'Profile complete',icon:Sparkles,description:'DEMO advances after profile completion; REAL accounts activate Tier 2 after identity review approval.'},
-	{number:3,title:'Verified account',icon:Crown,description:'Complete Aurevia Verify and submit proof of address for separate administrator approval.'},
+	{number:1,title:'Registered account',icon:UserRound},
+	{number:2,title:'Account profile',icon:Sparkles},
+	{number:3,title:'Verified account',icon:Crown},
 ];
 
 export default function AccountTierPanel(){
@@ -109,11 +109,11 @@ export default function AccountTierPanel(){
 					const current=tier.number===currentTier;
 					const complete=tier.number<currentTier;
 					const awaiting=tier.number===latest?.requestedTier&&Boolean(latest&&['PENDING_REVIEW','NEEDS_INFORMATION'].includes(latest.status));
-					const state=current?'Current':complete?'Achieved':awaiting?'In review':tier.number===2?'Complete your profile':'Submit Tier 3 requirements for review';
+					const state=current?'Current':complete?'Achieved':awaiting?'In review':'Not achieved';
 					return <article className={`tier-step ${current?'is-current':''} ${complete?'is-complete':''}`} key={tier.number}>
 						<div className={`tier-icon tier-icon-${tier.number}`} aria-hidden="true"><span/><Icon size={20}/></div>
 						<div className="tier-step-heading"><span>TIER {tier.number}</span><b>{current?<BadgeCheck size={15}/>:complete?<Check size={15}/>:awaiting?<Clock3 size={15}/>:<LockKeyhole size={14}/>}</b></div>
-						<h2>{tier.title}</h2><p>{tier.description}</p>
+						<h2>{tier.title}</h2>
 						<div className="tier-step-status">{state}</div>
 					</article>;
 				})}
@@ -123,14 +123,12 @@ export default function AccountTierPanel(){
 				<section className="tier-panel">
 					<div className="tier-panel-heading"><div><span>YOUR CHECKLIST</span><h2>Completed and outstanding</h2></div><ShieldCheck size={18}/></div>
 					<div className="tier-checklist">{checks.map(item=><div className={`tier-check ${item.complete?'is-done':''}`} key={item.label}><span>{item.complete?<Check size={14}/>:<Clock3 size={14}/>}</span><span>{item.label}</span>{!item.complete&&<Link href={item.href}>Complete</Link>}</div>)}</div>
-						{data.accountMode==='REAL'&&<p className="mt-3 text-xs leading-5 muted">Aurevia Verify submission creates a Tier 2 review request when needed. Tier 3 requires a separate approval after identity and proof-of-address requirements are complete.</p>}
 					<OnboardingAssistant/>
-					<div className="tier-panel-actions"><Link className="button-secondary" href="/settings#profile">Edit profile</Link>{data.accountMode==='REAL'&&<Link className="button-secondary" href="/kyc">Identity verification</Link>}{data.accountMode==='DEMO'&&<p>Switch to REAL mode to submit identity verification for Tier 3.</p>}</div>
+					<div className="tier-panel-actions"><Link className="button-secondary" href="/settings#profile">Edit profile</Link>{data.accountMode==='REAL'&&<Link className="button-secondary" href="/kyc">Identity verification</Link>}</div>
 				</section>
 				<section className="tier-panel">
 					<div className="tier-panel-heading"><div><span>AVAILABLE ACCESS</span><h2>Account permissions</h2></div><LockKeyhole size={18}/></div>
 					<ul className="tier-permissions"><li><Check size={14}/>Dashboard and basic account access</li><li><Check size={14}/>Profile and account settings</li><li className={data.permissions.tierBenefits?'is-enabled':''}>{data.permissions.tierBenefits?<Check size={14}/>:<LockKeyhole size={14}/>}Configured Tier 2 account benefits</li><li className={data.permissions.identityVerification?'is-enabled':''}>{data.permissions.identityVerification?<Check size={14}/>:<LockKeyhole size={14}/>}Identity verification submission</li><li className={data.permissions.verifiedAccount?'is-enabled':''}>{data.permissions.verifiedAccount?<Check size={14}/>:<LockKeyhole size={14}/>}Verified-account status</li><li className={data.permissions.realMoneyServices?'is-enabled':''}>{data.permissions.realMoneyServices?<Check size={14}/>:<LockKeyhole size={14}/>}REAL trading and deposits before KYC</li><li><LockKeyhole size={14}/>Withdrawals after approved KYC</li></ul>
-					<p className="tier-disclosure"><MailCheck size={14}/> Tier status never bypasses KYC, account restrictions, service availability, or financial controls.</p>
 				</section>
 			</div>
 

@@ -16,6 +16,37 @@ export class FundingEvidenceError extends Error {
 	}
 }
 
+export async function readBoundedRequestBody(request:Request,maxBytes:number){
+	if(!Number.isSafeInteger(maxBytes)||maxBytes<0)throw new RangeError('Request body limit must be a non-negative safe integer.');
+	const contentLength=request.headers.get('content-length');
+	if(contentLength!==null){
+		const declaredLength=Number(contentLength);
+		if(!Number.isSafeInteger(declaredLength)||declaredLength<0)throw new FundingEvidenceError('Invalid upload size.',400);
+		if(declaredLength>maxBytes)throw new FundingEvidenceError('Evidence must be 5 MB or smaller.',413);
+	}
+	if(!request.body)return new Uint8Array();
+	const reader=request.body.getReader();
+	const chunks:Uint8Array[]=[];
+	let totalBytes=0;
+	while(true){
+		const {done,value}=await reader.read();
+		if(done)break;
+		totalBytes+=value.byteLength;
+		if(totalBytes>maxBytes){
+			await reader.cancel();
+			throw new FundingEvidenceError('Evidence must be 5 MB or smaller.',413);
+		}
+		chunks.push(value);
+	}
+	const body=new Uint8Array(totalBytes);
+	let offset=0;
+	for(const chunk of chunks){
+		body.set(chunk,offset);
+		offset+=chunk.byteLength;
+	}
+	return body;
+}
+
 export function validateFundingEvidence(file:File,bytes:Buffer,{imagesOnly=false}:{imagesOnly?:boolean}={}){
 	if(file.size===0)throw new FundingEvidenceError('Choose a non-empty evidence file.',400);
 	if(file.size>maxFundingEvidenceBytes||bytes.length>maxFundingEvidenceBytes)throw new FundingEvidenceError('Evidence must be 5 MB or smaller.',413);

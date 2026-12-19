@@ -178,17 +178,15 @@ export default function PortfolioExperience(){
 				{data.accountMode==='REAL'&&<Link className="portfolio-action-card" href="/wallet?type=WITHDRAWAL"><span className="portfolio-action-icon"><ArrowUpRight size={18}/></span><span className="portfolio-action-copy"><b>Request withdrawal</b><small>Manage an eligible withdrawal request.</small></span><ArrowUpRight className="portfolio-action-arrow" size={15}/></Link>}
 				{data.accountMode==='DEMO'&&<Link className="portfolio-action-card" href="/trade"><span className="portfolio-action-icon"><TrendingUp size={18}/></span><span className="portfolio-action-copy"><b>Practice trading</b><small>Open the separate virtual trading workspace.</small></span><ArrowUpRight className="portfolio-action-arrow" size={15}/></Link>}
 			</nav>
-			{data.accountMode==='DEMO'&&<div className="account-callout mt-4" role="status">This is a virtual practice account. Its balance and trading records are separate from REAL account records.</div>}
 			<section className="portfolio-summary">
 				<div className="portfolio-metric"><span>Available cash</span><b>{displayMoney(data.availableCashBalance)}</b><small>After pending withdrawals and open-order reservations</small></div>
 				<div className="portfolio-metric"><span>{data.accountMode==='DEMO'?'Open-position cost basis':'Invested cost basis'}</span><b>{displayMoney(data.totalInvested)}</b></div>
-				<div className="portfolio-metric"><span>Open position value</span><b>{displayMoney(data.positionValue)}</b></div>
+				<div className="portfolio-metric"><span>Open position value{data.accountMode==='REAL'&&['INTERNAL_SIMULATED','MIXED_MARKS','PARTIAL_SIMULATED'].includes(data.marketDataMode)?' · Indicative S2 prices':''}</span><b>{displayMoney(data.positionValue)}</b></div>
 				{data.accountMode==='REAL'&&<div className="portfolio-metric"><span>Investment principal</span><b>{displayMoney(data.investmentValue)}</b></div>}
 				<div className="portfolio-metric"><span>Recorded return</span><b className={data.totalPnl===null?'':positive?'text-profit':'text-loss'}>{percentage(data.returnPercent)}</b></div>
 			</section>
 			{data&&<PortfolioExtras cashBalance={data.cashBalance} totalValue={data.totalValue} holdings={data.holdings||[]} allocations={data.allocations||[]} accountMode={data.accountMode} onRefresh={()=>void load(true)} refreshing={loading} />}<PortfolioAssistant/>
 			<TradingJournalAssistant/>
-			{data.accountMode==='REAL'&&['INTERNAL_SIMULATED','MIXED_MARKS','PARTIAL_SIMULATED'].includes(data.marketDataMode)&&<div className="account-callout mt-4" role="status">This valuation includes indicative Aurevia-generated S2 prices. These marks are not verified external market quotes.</div>}
 			{data.accountMode==='REAL'&&data.positionValuationStatus!=='CURRENT'&&data.positionValuationStatus!=='NOT_APPLICABLE'&&<div className="account-callout mt-4" role="status">Current market prices are unavailable for some open positions. Unvalued positions are excluded from account value and profit/loss until a reliable price is available.</div>}
 			<DisplayCurrencyPanel values={[
 				{label:'Recorded total value',amount:data.totalValue},

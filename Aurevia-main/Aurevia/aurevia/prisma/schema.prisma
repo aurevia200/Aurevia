@@ -1497,6 +1497,7 @@ model CryptoDeposit {
   idempotencyKey        String               @unique @db.VarChar(180)
   userNote              String?              @db.VarChar(500)
   adminNote             String?              @db.VarChar(500)
+  evidenceKey           String?
   approvalInitiatedById String?
   approvalInitiatedBy   User?                @relation("CryptoDepositApprovalInitiator", fields: [approvalInitiatedById], references: [id], onDelete: SetNull)
   reviewedById          String?

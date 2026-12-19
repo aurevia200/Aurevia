@@ -6,6 +6,7 @@ import './kyc-camera.css';
 import './status-notice.css';
 import './policy-consent.css';
 import './experience.css';
+import './assistant.css';
 import './cinematic-interactions.css';
 import './registration.css';
 import './aurevia-loading.css';
@@ -17,6 +18,7 @@ import '@/styles/device-fit.css';
 import 'swiper/css';
 import 'swiper/css/effect-fade';
 import StartupShell from '@/components/StartupShell';
+import AureviaAiLauncher from '@/components/AureviaAiLauncher';
 import Providers from '@/components/Providers';
 import AppearanceBootstrap from '@/components/AppearanceBootstrap';
 import {normalizeLocale} from '@/lib/i18n';
@@ -102,5 +104,5 @@ export default async function RootLayout({children}:{children:ReactNode}){
   const initialTheme:Theme=initialUserId?'forest-green':isTheme(anonymousPreference)?anonymousPreference:'forest-green';
   const legacyTheme=initialTheme==='premium-dashboard'?'light':'dark';
   const themeBootstrap=`try{const root=document.documentElement;if(root.dataset.themeAccount!=='true'){const cookie=document.cookie.split('; ').find(value=>value.startsWith('aurevia-anonymous-theme='))?.split('=')[1];let theme=cookie==='premium-dashboard'?'premium-dashboard':cookie==='forest-green'?'forest-green':root.dataset.themeName;const cached=localStorage.getItem('aurevia-anonymous-theme');if(cached==='premium-dashboard'||cached==='forest-green')theme=cached;else{const legacy=localStorage.getItem('aurevia-theme');if(legacy==='light')theme='premium-dashboard';else if(legacy==='dark')theme='forest-green'}root.dataset.themeName=theme;root.dataset.theme=theme==='premium-dashboard'?'light':'dark';if(cookie!=='premium-dashboard'&&cookie!=='forest-green')document.cookie='aurevia-anonymous-theme='+theme+'; Path=/; Max-Age=31536000; SameSite=Lax';localStorage.removeItem('aurevia-theme')}root.style.colorScheme=root.dataset.themeName==='premium-dashboard'?'light':'dark';root.style.backgroundColor=root.dataset.themeName==='premium-dashboard'?'#F7F8F5':'#07110D';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=root.dataset.themeName==='premium-dashboard'?'#F7F8F5':'#07110D'}catch{}try{const prefs=JSON.parse(localStorage.getItem('aurevia-appearance-prefs')||'{}');if(prefs.accent)root.dataset.accent=prefs.accent;if(prefs.textSize)root.dataset.textSize=prefs.textSize;if(prefs.uiStyle)root.dataset.uiStyle=prefs.uiStyle}catch{}`;
-  return <html lang={initialLocale} dir={direction} data-theme={legacyTheme} data-theme-name={initialTheme} data-theme-account={initialUserId?'true':'false'} style={{backgroundColor:initialTheme==='premium-dashboard'?'#F7F8F5':'#07110D'}} suppressHydrationWarning><body><Script id="aurevia-startup-state" strategy="beforeInteractive">{themeBootstrap}</Script><Providers initialLocale={initialLocale} initialTheme={initialTheme} initialUserId={initialUserId} initialSession={initialSession} initialDisplayCurrency={initialDisplayCurrency} initialDisplayCurrencyMode={initialCurrencyMode} initialCountry={initialCountry}><AppearanceBootstrap/><StartupShell>{children}</StartupShell></Providers></body></html>;
+  return <html lang={initialLocale} dir={direction} data-theme={legacyTheme} data-theme-name={initialTheme} data-theme-account={initialUserId?'true':'false'} style={{backgroundColor:initialTheme==='premium-dashboard'?'#F7F8F5':'#07110D'}} suppressHydrationWarning><body><Script id="aurevia-startup-state" strategy="beforeInteractive">{themeBootstrap}</Script><Providers initialLocale={initialLocale} initialTheme={initialTheme} initialUserId={initialUserId} initialSession={initialSession} initialDisplayCurrency={initialDisplayCurrency} initialDisplayCurrencyMode={initialCurrencyMode} initialCountry={initialCountry}><AppearanceBootstrap/><StartupShell>{children}</StartupShell><AureviaAiLauncher/></Providers></body></html>;
 }

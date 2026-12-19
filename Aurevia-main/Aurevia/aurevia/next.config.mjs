@@ -20,6 +20,7 @@ const nextConfig={
 	reactStrictMode:true,
 	turbopack:{root:process.cwd()},
 	distDir:process.env.AUREVIA_NEXT_DIST_DIR||'.next',
+	...(development?{allowedDevOrigins:['localhost','127.0.0.1']}:{}),
 	experimental:{agentUpgrade:'security',cpus:1},
 	...(remotePatterns.length||isolatedE2e?{images:{...remotePatterns.length?{remotePatterns}:{},...(isolatedE2e?{unoptimized:true}:{})}}:{}),
 	async headers(){

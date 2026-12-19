@@ -32,7 +32,10 @@ export async function GET(request:Request){
 		const user=await requireUser();
 		rateLimit(`push-subscription-status:${user.id}`,60,60_000);
 		const [preferences,storedSubscriptions]=await Promise.all([
-			db.pushPreference.upsert({where:{userId:user.id},update:{},create:{userId:user.id}}),
+			db.pushPreference.upsert({
+				where:{userId:user.id},update:{},create:{userId:user.id},
+				select:{accountActivity:true,investmentUpdates:true},
+			}),
 			db.pushSubscription.findMany({
 				where:{userId:user.id},
 				select:{
@@ -67,7 +70,7 @@ export async function GET(request:Request){
 			preferences:{
 				accountActivity:preferences.accountActivity,
 				investmentUpdates:preferences.investmentUpdates,
-				announcements:preferences.announcements,
+				announcements:false,
 			},
 		},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){return errorResponse(error)}

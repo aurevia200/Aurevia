@@ -18,8 +18,8 @@ import {applyMarketWatchlistSnapshot,getLegacyMarketWatchlistSnapshot,getMarketW
 type QuoteError={asset:NonNullable<ReturnType<typeof getMarketAsset>>;error:string};
 type QuotesResponse={quotes:Array<MarketQuote|QuoteError>;source:string};
 type ReturnMetric={label:string;days:number;value:number|null};
-type MarketAnalysis={summary:string;observations:Array<{symbol:string;observation:string}>;caveat:string};
-type MarketDataExplanation={symbol:string;dataType:'quote'|'history';status:'current_provider'|'stale_provider'|'internal_reference'|'unavailable';explanation:{explanation:string;recommendedAction:'refresh'|'configure_market_provider'|'try_later'|'contact_support';caveat:string}};
+type MarketAnalysis={summary:string;observations:Array<{symbol:string;observation:string}>};
+type MarketDataExplanation={symbol:string;dataType:'quote'|'history';status:'current_provider'|'stale_provider'|'internal_reference'|'unavailable';explanation:{explanation:string;recommendedAction:'refresh'|'configure_market_provider'|'try_later'|'contact_support'}};
 type MarketCategory='Favorites'|'Forex'|'Crypto'|'Stocks'|'Indices';
 
 const TICKER_SYMBOLS=['BTC','AAPL','MSFT','NVDA','AMZN','GOOGL','TSLA'];
@@ -331,7 +331,7 @@ function LiveMarketDashboardContent(){
 
   return <><Nav/><main className="live-market-page">
     <div className="live-market-topline">
-      <div className="live-market-heading"><span>GLOBAL MARKETS <i/> {activeQuoteIsExternal&&!activeQuote?.isStale?'CURRENT QUOTE':activeQuote?'INDICATIVE PRICES':'QUOTE UNAVAILABLE'}</span><h1>Markets</h1><p>Market prices may be delayed and indicative. Final prices are confirmed when orders execute.</p></div>
+      <div className="live-market-heading"><span>GLOBAL MARKETS <i/> {activeQuoteIsExternal&&!activeQuote?.isStale?'CURRENT QUOTE':activeQuote?'INDICATIVE PRICES':'QUOTE UNAVAILABLE'}</span><h1>Markets</h1></div>
       <div className={`live-source-status ${activeQuote?.isStale?'is-stale':''} ${activeQuoteIsExternal&&!activeQuote?.isStale?'is-live':''} ${activeQuote&&!activeQuoteIsExternal?'is-internal':''}`}><span className="live-status-dot"/>{`Price status: ${activeQuoteStatus}`} <small>{activeQuote?`${activeQuote.isStale?'Last quote':'Updated'} ${formatTime(activeQuote.updatedAt)}${activeQuote.isStale?` · ${formatAge(activeQuote.updatedAt)} old`:''}`:'Market prices are temporarily unavailable'}</small></div>
     </div>
 
@@ -432,13 +432,11 @@ function LiveMarketDashboardContent(){
               <strong>Generated market context</strong>
               <p>{marketAnalysis.summary}</p>
               {marketAnalysis.observations.length>0&&<ul>{marketAnalysis.observations.map(item=><li key={item.symbol}><b>{item.symbol}:</b> {item.observation}</li>)}</ul>}
-              <p>{marketAnalysis.caveat}</p>
             </div>}
             {marketDataExplanationError&&<p className="live-data-alert" role="alert">{marketDataExplanationError}</p>}
             {marketDataExplanation&&<div className="live-data-alert" aria-live="polite">
               <strong>{marketDataExplanation.symbol} {marketDataExplanation.dataType==='quote'?'quote':'chart history'} availability</strong>
               <p>{marketDataExplanation.explanation.explanation}</p>
-              <p>{marketDataExplanation.explanation.caveat}</p>
             </div>}
           </section>}
           <LivePriceChart assetId={selectedAsset.id} candles={historyQuery.data?.candles||[]} quote={activeQuote||undefined} timeframe={timeframe} onTimeframeChange={setTimeframe} interval={historyQuery.data?.interval} source={historyQuery.data?.source} historyStale={historyQuery.data?.isStale} loading={historyQuery.isFetching} error={historyQuery.error instanceof Error?historyQuery.error.message:''} onRetry={()=>void historyQuery.refetch()}/>
@@ -472,7 +470,6 @@ function LiveMarketDashboardContent(){
           <div className="live-key-row"><span>Type</span><b>{marketTypeLabel(selectedAsset.type)}</b></div>
           <div className="live-key-row"><span>Day range</span><b>{activeQuote?.dayLow!==null&&activeQuote?.dayLow!==undefined&&activeQuote.dayHigh!==null?`${formatPrice(activeQuote.dayLow,selectedAsset.currency)} – ${formatPrice(activeQuote.dayHigh,selectedAsset.currency)}`:'—'}</b></div>
         </section>
-        <p className="live-disclaimer">Market prices are informational and may be delayed. Internal reference prices are indicative, not executable quotes.</p>
       </aside>
     </div>
   </main></>;

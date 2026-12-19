@@ -18,6 +18,7 @@ import {GET,POST} from '@/app/api/orders/route';
 
 const payload={instrumentId:'instrument-1',side:'BUY',type:'MARKET',quantity:1,expectedPrice:100,observedAt:new Date().toISOString()};
 const request=(accountMode?:AccountMode)=>new Request('http://localhost/api/orders',{method:'POST',headers:{'content-type':'application/json','Idempotency-Key':'route-order-key-001'},body:JSON.stringify({...payload,...(accountMode?{accountMode}:{})})});
+const listRequest=(accountMode?:AccountMode)=>new Request(`http://localhost/api/orders${accountMode?`?accountMode=${accountMode}`:''}`);
 
 describe('order route mode separation',()=>{
 	beforeEach(()=>{
@@ -33,6 +34,13 @@ describe('order route mode separation',()=>{
 
 		expect(response.status).toBe(201);
 		expect(mocks.placeOrder).toHaveBeenCalledWith('user-1',AccountMode.DEMO,expect.objectContaining({instrumentId:'instrument-1'}),'route-order-key-001');
+	});
+
+	it('rejects an order history request for a mode other than the authenticated account mode',async()=>{
+		const response=await GET(listRequest(AccountMode.REAL));
+
+		expect(response.status).toBe(409);
+		expect(mocks.orderFindMany).not.toHaveBeenCalled();
 	});
 
 	it('rejects malformed JSON as a client error without submitting an order',async()=>{
@@ -91,7 +99,7 @@ describe('order route mode separation',()=>{
 			status:'FILLED',instrument:{symbol:'AAPL'},executions:[{id:'execution-1',providerExecutionId:'provider-execution-id',providerOrderId:'broker-order-id',quantity:'1'}],
 		}]);
 
-		const response=await GET();
+		const response=await GET(listRequest());
 		const orders=await response.json();
 
 		expect(response.status).toBe(200);
@@ -110,7 +118,7 @@ describe('order route mode separation',()=>{
 			reconciliationStatus:'RECONCILIATION_REQUIRED',providerStatus:'filled',instrument:{symbol:'AAPL'},executions:[],
 		}]);
 
-		const response=await GET();
+		const response=await GET(listRequest());
 		const orders=await response.json();
 
 		expect(orders[0]).toMatchObject({status:'REQUIRES_REVIEW',reviewRequired:true});
@@ -121,7 +129,7 @@ describe('order route mode separation',()=>{
 	it('does not misreport an order-store failure as an authentication failure',async()=>{
 		mocks.findUnique.mockRejectedValueOnce(new Error('database unavailable'));
 
-		const response=await GET();
+		const response=await GET(listRequest());
 
 		expect(response.status).toBe(503);
 		expect(await response.json()).toMatchObject({error:'Unable to retrieve orders.'});
@@ -131,7 +139,7 @@ describe('order route mode separation',()=>{
 	it('returns unauthorized only when the authentication layer rejects the session',async()=>{
 		mocks.requireUser.mockRejectedValueOnce(new Error('UNAUTHORIZED'));
 
-		const response=await GET();
+		const response=await GET(listRequest());
 
 		expect(response.status).toBe(401);
 		expect(await response.json()).toMatchObject({error:'Unauthorized'});

@@ -52,15 +52,22 @@ export async function POST(request:Request){
   const closingSide=position.side==='BUY'?'SELL':'BUY';
   const resolvePositionQuote=currentUser.accountMode==='DEMO'?resolveDemoExecutionQuote:resolveExecutionQuote;
   const validatedQuote:ValidatedExecutionQuote=await resolvePositionQuote(position.instrument.symbol,closingSide,Number(position.instrument.price));
-  const closed=await db.$transaction(tx=>closeSimulatedPositionTx(tx,user.id,positionId,user.id,currentUser.accountMode,validatedQuote),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:5_000,timeout:15_000});
+  const closed=await db.$transaction(async tx=>{
+   const activeUser=await tx.user.findUnique({where:{id:user.id},select:{accountMode:true,status:true}});
+   if(!activeUser||activeUser.status!=='ACTIVE')throw new Error('POSITION_NOT_FOUND');
+   if(activeUser.accountMode!==currentUser.accountMode)throw new Error('ACCOUNT_MODE_CHANGED');
+   return closeSimulatedPositionTx(tx,user.id,positionId,user.id,currentUser.accountMode,validatedQuote);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:5_000,timeout:15_000});
   return NextResponse.json(jsonSafe(closed));
  }catch(error){
   if(error instanceof ZodError)return NextResponse.json({error:'Invalid position.'},{status:400});
   if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
+  if(error instanceof Error&&error.message==='ACCOUNT_MODE_CHANGED')return NextResponse.json({error:'Your active account mode changed. Confirm the selected mode before closing this position.'},{status:409});
   if(error instanceof Error&&error.message==='POSITION_NOT_FOUND')return NextResponse.json({error:'Open position not found.'},{status:404});
   if(error instanceof Error&&error.message==='MARKET_QUOTE_UNAVAILABLE')return NextResponse.json({error:'A fresh market quote is unavailable. No position was closed.'},{status:503});
   if(error instanceof Error&&error.message==='STALE_MARKET_QUOTE')return NextResponse.json({error:'The market quote is stale. Refresh market data before closing this position.'},{status:503});
   if(error instanceof Error&&error.message==='PROVIDER_POSITION_REQUIRES_PROVIDER_ORDER')return NextResponse.json({error:'This retained provider-linked position is not backed by a matching Aurevia Wallet asset. Contact support for reconciliation.'},{status:409});
+  if(error&&typeof error==='object'&&'code'in error&&String(error.code)==='P2034')return NextResponse.json({error:'Your account changed while closing this position. Confirm the selected mode and try again.'},{status:409});
   return NextResponse.json({error:error instanceof Error?error.message:'Close failed'},{status:400});
  }
 }

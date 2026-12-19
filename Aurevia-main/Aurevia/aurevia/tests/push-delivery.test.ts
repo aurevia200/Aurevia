@@ -150,7 +150,7 @@ describe('persistent Web Push delivery',()=>{
 		expect(mocks.sendNotification).toHaveBeenCalledOnce();
 	});
 
-	it('delivers critical platform announcements despite optional announcement opt-out',async()=>{
+	it('delivers critical platform alerts regardless of optional notification preferences',async()=>{
 		const criticalNotice={id:'notification-1',type:'ANNOUNCEMENT',relatedEntity:'MANAGED_NOTICE_CRITICAL',actionUrl:'/notifications'};
 		mocks.outboxFindUnique.mockResolvedValue({
 			id:'outbox-1',userId:'user-1',notification:{...criticalNotice,user:{status:'ACTIVE'}},

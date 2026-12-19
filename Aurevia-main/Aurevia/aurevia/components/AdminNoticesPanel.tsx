@@ -17,7 +17,7 @@ type History={id:string;action:string;entityId:string|null;metadata:unknown;crea
 type Draft={type:NoticeType;title:string;content:string;version:string;visibility:Visibility;requiresReacceptance:boolean;startsAt:string;endsAt:string};
 type ResponseData={notices:Notice[];acceptances:Acceptance[];acceptanceTotal:number;legalAcceptances:LegalAcceptance[];legalAcceptanceTotal:number;acceptancePage:number;acceptancePageSize:number;history:History[];currentPolicyVersion:string;outstandingUsers:Array<{id:string;name:string|null;email:string;aureviaExchangeId:string|null}>;outstandingUserTotal:number};
 
-const initialDraft:Draft={type:'ANNOUNCEMENT',title:'',content:'',version:'',visibility:'HIDDEN',requiresReacceptance:false,startsAt:'',endsAt:''};
+const initialDraft:Draft={type:'TERMS',title:'',content:'',version:'',visibility:'MANDATORY_ACCEPTANCE',requiresReacceptance:true,startsAt:'',endsAt:''};
 
 function localDate(value:string|null){
 	if(!value)return '';
@@ -31,8 +31,8 @@ function effectiveDate(value:string){
 
 function visibilityOptions(type:NoticeType):Array<{value:Visibility;label:string}>{
 	if(type==='TERMS')return [{value:'MANDATORY_ACCEPTANCE',label:'Mandatory acceptance'}];
-	if(type!=='ANNOUNCEMENT')return [{value:'HIDDEN',label:'Hidden'},{value:'ADMIN_ONLY',label:'Admin only'},{value:'USERS',label:'Users · public policy'},{value:'MANDATORY_ACCEPTANCE',label:'Mandatory acceptance'}];
-	return [{value:'HIDDEN',label:'Hidden'},{value:'ADMIN_ONLY',label:'Admin only'},{value:'USERS',label:'Users · Notifications inbox'},{value:'SYSTEM_CRITICAL',label:'System critical · Notifications inbox'}];
+	if(type==='ANNOUNCEMENT')return [{value:'SYSTEM_CRITICAL',label:'System-critical only'}];
+	return [{value:'HIDDEN',label:'Hidden'},{value:'ADMIN_ONLY',label:'Admin only'},{value:'USERS',label:'Users · public policy'},{value:'MANDATORY_ACCEPTANCE',label:'Mandatory acceptance'}];
 }
 
 function formatDate(value:string|null|undefined){
@@ -72,7 +72,7 @@ export default function AdminNoticesPanel(){
 	}
 
 	function changeType(type:NoticeType){
-		const visibility=type==='TERMS'?'MANDATORY_ACCEPTANCE':'HIDDEN';
+		const visibility=type==='TERMS'?'MANDATORY_ACCEPTANCE':type==='ANNOUNCEMENT'?'SYSTEM_CRITICAL':'HIDDEN';
 		setDraft(current=>({...current,type,visibility,version:type==='ANNOUNCEMENT'?'':current.version,requiresReacceptance:type!=='ANNOUNCEMENT'&&type!=='PRIVACY'}));
 	}
 
@@ -119,13 +119,13 @@ export default function AdminNoticesPanel(){
 	const maxAcceptancePage=Math.max(1,Math.ceil(data.acceptanceTotal/data.acceptancePageSize));
 
 	return <div className="account-page admin-notices-page">
-		<header className="account-heading"><div><span className="account-kicker">ADMIN WORKSPACE · CONTENT GOVERNANCE</span><h1>Notices &amp; Conditions</h1><p>Create notices and manage immutable versions of Terms, Privacy, risk and platform policies. Drafts are hidden by default; published user announcements appear only in the Notifications inbox.</p></div><button type="button" className="icon-action" aria-label="Refresh notices" onClick={()=>void load(true)}><RefreshCw size={15}/></button></header>
+		<header className="account-heading"><div><span className="account-kicker">ADMIN WORKSPACE · CONTENT GOVERNANCE</span><h1>Policies &amp; Conditions</h1><p>Manage policy versions and acceptance records. Only system-critical operational alerts can be delivered through notifications.</p></div><button type="button" className="icon-action" aria-label="Refresh policies" onClick={()=>void load(true)}><RefreshCw size={15}/></button></header>
 		{error&&<p className="account-callout mb-3" role="alert">{error}</p>}{message&&<p className="mb-3 text-sm text-profit" role="status">{message}</p>}
 
 		<section className="account-panel p-5">
-			<div className="account-panel-title"><div><h2>{editingId?'Edit draft notice':'Create notice or policy version'}</h2><p className="account-panel-subtitle">Use reviewed legal text only. Publish the authoritative user agreement as “Aurevia Policies & Conditions” under Terms &amp; Conditions. Its versions cannot be edited after publication; create a new version instead.</p></div><FileCheck2 size={18} className="gold"/></div>
+			<div className="account-panel-title"><div><h2>{editingId?'Edit draft policy':'Create policy version'}</h2><p className="account-panel-subtitle">Use reviewed legal text only. Published policy versions cannot be edited; create a new version instead.</p></div><FileCheck2 size={18} className="gold"/></div>
 			<form className="admin-notice-form mt-4" onSubmit={event=>void save(event)}>
-				<label className="account-label">Content type<select className="input" value={draft.type} disabled={Boolean(editingId)} onChange={event=>changeType(event.target.value as NoticeType)}><option value="ANNOUNCEMENT">Announcement</option><option value="TERMS">Aurevia Policies &amp; Conditions</option><option value="PRIVACY">Privacy Policy</option><option value="RISK_DISCLOSURE">Risk Disclosure</option><option value="AML_KYC">AML/KYC Policy</option><option value="DEPOSIT_WITHDRAWAL">Deposit &amp; Withdrawal Policy</option><option value="PLATFORM_USAGE">Platform Usage Policy</option><option value="COOKIE_POLICY">Cookie Policy</option><option value="TRADING_AGREEMENT">Trading Agreement</option></select></label>
+				<label className="account-label">Content type<select className="input" value={draft.type} disabled={Boolean(editingId)} onChange={event=>changeType(event.target.value as NoticeType)}><option value="TERMS">Aurevia Policies &amp; Conditions</option><option value="PRIVACY">Privacy Policy</option><option value="RISK_DISCLOSURE">Risk Disclosure</option><option value="AML_KYC">AML/KYC Policy</option><option value="DEPOSIT_WITHDRAWAL">Deposit &amp; Withdrawal Policy</option><option value="PLATFORM_USAGE">Platform Usage Policy</option><option value="COOKIE_POLICY">Cookie Policy</option><option value="TRADING_AGREEMENT">Trading Agreement</option><option value="ANNOUNCEMENT">System-critical operational alert</option></select></label>
 				<label className="account-label">Visibility<select className="input" value={draft.visibility} onChange={event=>setDraft({...draft,visibility:event.target.value as Visibility})}>{visibilityOptions(draft.type).map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
 				{draft.type!=='ANNOUNCEMENT'&&<label className="account-label">Policy version<input className="input" required maxLength={64} value={draft.version} onChange={event=>setDraft({...draft,version:event.target.value})} placeholder="For example, 2026-11-10"/></label>}
 				<label className="account-label">Title<input className="input" required minLength={3} maxLength={160} value={draft.title} onChange={event=>setDraft({...draft,title:event.target.value})}/></label>
@@ -138,11 +138,11 @@ export default function AdminNoticesPanel(){
 		</section>
 
 		<section className="mt-5">
-			<div className="account-panel-title mb-3"><div><h2>Notice and policy versions</h2><p className="account-panel-subtitle">Publishing and changes are recorded in the management history. Admin-only and hidden content is not returned to user endpoints.</p></div></div>
+			<div className="account-panel-title mb-3"><div><h2>Policy versions and system-critical alerts</h2><p className="account-panel-subtitle">Policy publication and changes are recorded in the management history.</p></div></div>
 			{loading&&!data.notices.length?<p className="account-empty" role="status">Loading notices…</p>:data.notices.length?<div className="admin-notice-list">{data.notices.map(item=>{
 				const canEdit=item.status!=='PUBLISHED'&&item.status!=='ARCHIVED'&&(item.type==='ANNOUNCEMENT'||!item.publishedAt);
 				return <article className="admin-notice-card" key={item.id}>
-					<div className="admin-notice-card-main"><div className="admin-notice-meta"><span>{item.type}</span><span>{item.status}{item.enabled?' · ENABLED':' · DISABLED'}</span><span>{item.visibility.replaceAll('_',' ')}</span>{item.version&&<span>Version {item.version}</span>}{item.requiresReacceptance&&<span>Renewed acceptance required</span>}</div><h3>{item.title}</h3><p className="admin-notice-body">{item.content}</p><small>Effective {formatDate(item.startsAt)} – {formatDate(item.endsAt)} · Updated {formatDate(item.updatedAt)} · {item.updatedBy?.name||item.updatedBy?.email||item.createdBy?.email||'Administrator'}</small></div>
+					<div className="admin-notice-card-main"><div className="admin-notice-meta"><span>{item.type==='ANNOUNCEMENT'?'SYSTEM-CRITICAL ALERT':item.type}</span><span>{item.status}{item.enabled?' · ENABLED':' · DISABLED'}</span><span>{item.visibility.replaceAll('_',' ')}</span>{item.version&&<span>Version {item.version}</span>}{item.requiresReacceptance&&<span>Renewed acceptance required</span>}</div><h3>{item.title}</h3><p className="admin-notice-body">{item.content}</p><small>Effective {formatDate(item.startsAt)} – {formatDate(item.endsAt)} · Updated {formatDate(item.updatedAt)} · {item.updatedBy?.name||item.updatedBy?.email||item.createdBy?.email||'Administrator'}</small></div>
 					<div className="admin-notice-actions">
 						{canEdit&&<button type="button" className="button-secondary" onClick={()=>startEdit(item)}><Edit3 size={14}/>Edit draft</button>}
 						{(item.status==='DRAFT'||item.status==='UNPUBLISHED')&&<button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={()=>void transition(item,'publish')}><Check size={14}/>Publish</button>}
@@ -150,7 +150,7 @@ export default function AdminNoticesPanel(){
 						{item.status!=='ARCHIVED'&&<button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={()=>void transition(item,'archive')}><Archive size={14}/>Archive</button>}
 					</div>
 				</article>;
-			})}</div>:<p className="account-empty">No managed notices or policy versions exist.</p>}
+			})}</div>:<p className="account-empty">No policy versions or system-critical alerts exist.</p>}
 		</section>
 
 		<section className="mt-5 account-panel p-5">

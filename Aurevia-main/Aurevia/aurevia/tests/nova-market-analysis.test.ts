@@ -9,7 +9,7 @@ function risingCandles(count=60):MarketCandle[]{
 	});
 }
 
-describe('Nova market intelligence',()=>{
+describe('Aurevia AI market intelligence',()=>{
 	it('calculates indicators from historical candles and leaves short histories unavailable',()=>{
 		const indicators=calculateTechnicalIndicators(risingCandles());
 		expect(indicators.rsi14).toBe(100);

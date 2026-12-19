@@ -68,6 +68,7 @@ beforeEach(()=>{
 		fundingRequest:{
 			findUnique:vi.fn(async()=>({...current})),
 			findUniqueOrThrow:vi.fn(async()=>({...current})),
+			findFirst:vi.fn().mockResolvedValue(null),
 			updateMany:vi.fn(async({where,data}:{where:{status:string;approvalInitiatedById?:string|null;completionInitiatedById?:string|null;completionProcessingReference?:string|null};data:Record<string,unknown>})=>{
 				if(current.status!==where.status)return {count:0};
 				for(const field of ['approvalInitiatedById','completionInitiatedById','completionProcessingReference'] as const){
@@ -95,7 +96,7 @@ beforeEach(()=>{
 });
 
 describe('administrator withdrawal lifecycle',()=>{
-	it('reviews, approves, and posts an internal withdrawal through the authorized administrator',async()=>{
+	it('reviews and approves a withdrawal, then records actual external payout and posts its internal debit',async()=>{
 		mocks.requireAdmin.mockResolvedValue({id:'admin-1',role:'ADMIN'});
 		const approval=await POST(request('APPROVE'));
 		expect(approval.status).toBe(200);
@@ -109,11 +110,12 @@ describe('administrator withdrawal lifecycle',()=>{
 		expect(current.status).toBe(FundingStatus.PROCESSING);
 		expect(mocks.postDoubleEntry).not.toHaveBeenCalled();
 
-		const completed=await POST(request('COMPLETE',{confirmInternalPosting:true}));
+		const completed=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'}));
 		expect(completed.status).toBe(200);
 		expect(current.status).toBe(FundingStatus.COMPLETED);
 		expect(current.completionInitiatedById).toBe('admin-1');
 		expect(current.completionProcessingReference).toMatch(/^INTERNAL_LEDGER:/);
+		expect(current.processingReference).toBe('bank-transfer-123');
 		expect(mocks.postWithdrawalDebitWithFee).toHaveBeenCalledOnce();
 		expect(mocks.postWithdrawalDebitWithFee).toHaveBeenCalledWith(tx,expect.objectContaining({
 			reference:`FUNDING:${withdrawalId}:INTERNAL_WITHDRAWAL`,
@@ -155,22 +157,33 @@ describe('administrator withdrawal lifecycle',()=>{
 		expect(mocks.enqueueWithdrawalApprovalSms).toHaveBeenCalledOnce();
 	});
 
-	it('requires explicit internal posting confirmation and does not debit twice',async()=>{
+	it('requires external payout confirmation and a reference, then posts the internal debit only once',async()=>{
 		current.status=FundingStatus.PROCESSING;
 		const invalid=await POST(request('COMPLETE'));
 		expect(invalid.status).toBe(400);
 		expect(mocks.postDoubleEntry).not.toHaveBeenCalled();
+		const missingReference=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true}));
+		expect(missingReference.status).toBe(400);
 		const completionKey=newKey();
-		const completed=await POST(request('COMPLETE',{confirmInternalPosting:true},completionKey));
+		const completed=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'},completionKey));
 		const body=await completed.json();
 		expect(completed.status).toBe(200);
 		expect(body.status).toBe(FundingStatus.COMPLETED);
 		expect(body.settlementReference).toBe(`FUNDING:${withdrawalId}:INTERNAL_WITHDRAWAL`);
-		const replay=await POST(request('COMPLETE',{confirmInternalPosting:true},completionKey));
+		const replay=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'},completionKey));
 		expect(replay.status).toBe(200);
 		expect((await replay.json()).replayed).toBe(true);
 		expect(mocks.postWithdrawalDebitWithFee).toHaveBeenCalledTimes(1);
 		expect(mocks.getRealWithdrawableBalance).toHaveBeenCalledWith(tx,'user-1',new Prisma.Decimal('100000.00'),withdrawalId);
+	});
+
+	it('rejects a payout reference already recorded on another completed withdrawal',async()=>{
+		current.status=FundingStatus.PROCESSING;
+		tx.fundingRequest.findFirst.mockResolvedValueOnce({id:'another-withdrawal'});
+		const response=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'}));
+		expect(response.status).toBe(409);
+		expect((await response.json()).error).toContain('already recorded');
+		expect(mocks.postWithdrawalDebitWithFee).not.toHaveBeenCalled();
 	});
 
 	it('does not debit a withdrawal when a concurrent approval status update wins',async()=>{
@@ -206,27 +219,28 @@ describe('administrator withdrawal lifecycle',()=>{
 	it('blocks legacy requests outside the configured payout range at completion',async()=>{
 		current.status=FundingStatus.PROCESSING;
 		current.amount=new Prisma.Decimal('29999.99');
-		const belowMinimum=await POST(request('COMPLETE',{confirmInternalPosting:true}));
+		const belowMinimum=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'}));
 		expect(belowMinimum.status).toBe(409);
 		expect((await belowMinimum.json()).error).toContain('$30,000');
 		expect(mocks.postWithdrawalDebitWithFee).not.toHaveBeenCalled();
 
 		current.amount=new Prisma.Decimal('300000.01');
-		const aboveMaximum=await POST(request('COMPLETE',{confirmInternalPosting:true}));
+		const aboveMaximum=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'}));
 		expect(aboveMaximum.status).toBe(409);
 		expect((await aboveMaximum.json()).error).toContain('$300,000');
 		expect(mocks.postWithdrawalDebitWithFee).not.toHaveBeenCalled();
 	});
 
-	it('replaces a legacy payout reference with internal ledger settlement',async()=>{
+	it('records the actual external payout reference separately from the internal ledger settlement',async()=>{
 		const processPending=await POST(request('PROCESS'));
 		expect(processPending.status).toBe(409);
 		current.status=FundingStatus.PROCESSING;
 		current.completionInitiatedById='legacy-admin';
 		current.completionProcessingReference='old-external-reference';
-		const completed=await POST(request('COMPLETE',{confirmInternalPosting:true}));
+		const completed=await POST(request('COMPLETE',{confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:'bank-transfer-123'}));
 		expect(completed.status).toBe(200);
 		expect(current.completionProcessingReference).toMatch(/^INTERNAL_LEDGER:/);
+		expect(current.processingReference).toBe('bank-transfer-123');
 		expect(mocks.postWithdrawalDebitWithFee).toHaveBeenCalledOnce();
 	});
 

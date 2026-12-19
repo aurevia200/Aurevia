@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {ManagedNoticeStatus,ManagedNoticeType,NoticeVisibility} from '@prisma/client';
+import {ManagedNoticeStatus,ManagedNoticeType,NotificationType,NoticeVisibility} from '@prisma/client';
 import {z,ZodError} from 'zod';
 import {requireUser} from '@/lib/auth';
 import {db} from '@/lib/db';
@@ -33,7 +33,7 @@ export async function GET(req:Request){
 				type:ManagedNoticeType.ANNOUNCEMENT,
 				status:ManagedNoticeStatus.PUBLISHED,
 				enabled:true,
-				visibility:{in:[NoticeVisibility.USERS,NoticeVisibility.SYSTEM_CRITICAL]},
+				visibility:NoticeVisibility.SYSTEM_CRITICAL,
 				OR:[{startsAt:null},{startsAt:{lte:now}}],
 				AND:[{OR:[{endsAt:null},{endsAt:{gt:now}}]}],
 			},
@@ -47,13 +47,19 @@ export async function GET(req:Request){
 				{relatedEntity:null},
 				{relatedEntity:{notIn:['MANAGED_NOTICE','MANAGED_NOTICE_CRITICAL']}},
 				...(activeNoticeRefs.length?[
-					{relatedEntity:'MANAGED_NOTICE',relatedId:{in:activeNoticeRefs}},
 					{relatedEntity:'MANAGED_NOTICE_CRITICAL',relatedId:{in:activeNoticeRefs}},
 				]:[]),
 			],
 		};
+		const visibleAnnouncementFilter={
+			OR:[
+				{type:{not:NotificationType.ANNOUNCEMENT}},
+				...(activeNoticeRefs.length?[{relatedEntity:'MANAGED_NOTICE_CRITICAL',relatedId:{in:activeNoticeRefs}}]:[]),
+			],
+		};
 		const modeWhere={userId:user.id,OR:[{accountMode:account.accountMode},{accountMode:null}],AND:[
 			visibleManagedNoticeFilter,
+			visibleAnnouncementFilter,
 			...(hiddenIds.length?[{id:{notIn:hiddenIds}}]:[]),
 		]};
 		const [notifications,unreadCount,latestUnread]=await Promise.all([

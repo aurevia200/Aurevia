@@ -75,6 +75,7 @@ export const adminRoutes=[
 	'/admin/markets',
 	'/admin/news-feed',
 	'/admin/notices',
+	'/admin/assistant',
 	'/admin/nova',
 	'/admin/operations',
 	'/admin/payments',

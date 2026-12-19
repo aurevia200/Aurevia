@@ -41,12 +41,19 @@ beforeEach(()=>{
 
 describe('notification preference endpoint',()=>{
 	it('returns only channel availability and preferences, never contact details',async()=>{
+		mocks.preferenceUpsert.mockResolvedValue({...defaults,marketingAnnouncements:true});
 		const response=await GET();
 		const result=await response.json();
 		expect(response.status).toBe(200);
-		expect(result).toMatchObject({preferences:defaults,availability:{email:true,sms:true,phoneVerified:true}});
+		expect(result).toMatchObject({preferences:{...defaults,marketingAnnouncements:false},availability:{email:true,sms:true,phoneVerified:true}});
 		expect(JSON.stringify(result)).not.toContain('+2348012345678');
 		expect(JSON.stringify(result)).not.toContain('@');
+	});
+
+	it('rejects re-enabling general announcements',async()=>{
+		const response=await patch({marketingAnnouncements:true});
+		expect(response.status).toBe(400);
+		expect(mocks.preferenceUpsert).not.toHaveBeenCalled();
 	});
 
 	it('requires the configured Termii sender before opting into SMS',async()=>{

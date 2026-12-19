@@ -48,8 +48,8 @@ const request=(method:string,body?:unknown,origin='https://aurevia.test')=>new R
 });
 
 const draftNotice={
-	id:'notice-1',type:'ANNOUNCEMENT',title:'Service update',content:'Service update details.',
-	version:null,visibility:'HIDDEN',status:'DRAFT',enabled:false,startsAt:null,endsAt:null,
+	id:'notice-1',type:'TERMS',title:'Aurevia Policies & Conditions',content:'Reviewed policy text.',
+	version:'v1',visibility:'MANDATORY_ACCEPTANCE',status:'DRAFT',enabled:false,startsAt:null,endsAt:null,
 	publishedAt:null,unpublishedAt:null,createdAt:new Date('2026-11-10T12:00:00.000Z'),
 	updatedAt:new Date('2026-11-10T12:00:00.000Z'),
 };
@@ -88,7 +88,7 @@ beforeEach(()=>{
 	}));
 });
 
-describe('admin Notices & Conditions API',()=>{
+describe('admin Policies & Conditions API',()=>{
 	it('requires an administrator before returning notices, history, or acceptance records',async()=>{
 		mocks.requireAdmin.mockRejectedValueOnce(new Error('FORBIDDEN'));
 		const response=await GET(request('GET'));
@@ -113,14 +113,14 @@ describe('admin Notices & Conditions API',()=>{
 		}));
 	});
 
-	it('creates a hidden, disabled draft and records its initial snapshot',async()=>{
+	it('creates a hidden policy draft and records its initial snapshot',async()=>{
 		const response=await POST(request('POST',{
-			type:'ANNOUNCEMENT',title:'Service update',content:'Service update details.',visibility:'HIDDEN',
-			startsAt:null,endsAt:null,
+			type:'TERMS',title:'Aurevia Policies & Conditions',content:'Reviewed policy text.',version:'v2',visibility:'MANDATORY_ACCEPTANCE',
+			startsAt:null,endsAt:null,requiresReacceptance:true,
 		}));
 		expect(response.status).toBe(201);
 		expect(mocks.managedNoticeCreate).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({
-			status:'DRAFT',enabled:false,visibility:'HIDDEN',createdById:'admin-1',updatedById:'admin-1',
+			status:'DRAFT',enabled:false,visibility:'MANDATORY_ACCEPTANCE',version:'v2',createdById:'admin-1',updatedById:'admin-1',
 		})}));
 		expect(mocks.auditLogCreate).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({
 			actorId:'admin-1',action:'MANAGED_NOTICE_CREATED',entity:'MANAGED_NOTICE',entityId:'notice-1',
@@ -133,6 +133,7 @@ describe('admin Notices & Conditions API',()=>{
 		}));
 		expect(invalidPolicy.status).toBe(400);
 		expect(mocks.transaction).not.toHaveBeenCalled();
+		expect((await POST(request('POST',{type:'ANNOUNCEMENT',title:'Service update',content:'Details.',visibility:'USERS'}))).status).toBe(400);
 		expect((await POST(request('POST',{type:'ANNOUNCEMENT',title:'Service update',content:'Details.',visibility:'USERS'},'https://attacker.test'))).status).toBe(403);
 		expect(mocks.transaction).not.toHaveBeenCalled();
 	});
@@ -148,18 +149,18 @@ describe('admin Notices & Conditions API',()=>{
 		})}));
 	});
 
-	it('delivers user-visible announcements only to active user inboxes',async()=>{
-		mocks.managedNoticeFindUnique.mockResolvedValueOnce({...draftNotice,visibility:'USERS'});
+	it('delivers only system-critical alerts to active user inboxes',async()=>{
+		mocks.managedNoticeFindUnique.mockResolvedValueOnce({...draftNotice,type:'ANNOUNCEMENT',version:null,visibility:'SYSTEM_CRITICAL'});
 		const publishedAt=new Date('2026-11-10T12:00:00.000Z');
-		mocks.managedNoticeFindUniqueOrThrow.mockResolvedValueOnce({...draftNotice,visibility:'USERS',status:'PUBLISHED',enabled:true,publishedAt});
+		mocks.managedNoticeFindUniqueOrThrow.mockResolvedValueOnce({...draftNotice,type:'ANNOUNCEMENT',version:null,visibility:'SYSTEM_CRITICAL',status:'PUBLISHED',enabled:true,publishedAt});
 		const response=await PATCH(request('PATCH',{action:'publish',id:'notice-1'}));
 		expect(response.status).toBe(200);
 		expect(mocks.userFindMany).toHaveBeenCalledWith({where:{role:'USER',status:'ACTIVE'},select:{id:true}});
 		expect(mocks.notificationCreateMany).toHaveBeenCalledWith(expect.objectContaining({
 			skipDuplicates:true,
 			data:expect.arrayContaining([
-				expect.objectContaining({userId:'user-1',relatedEntity:'MANAGED_NOTICE',type:'ANNOUNCEMENT'}),
-				expect.objectContaining({userId:'user-2',relatedEntity:'MANAGED_NOTICE',type:'ANNOUNCEMENT'}),
+				expect.objectContaining({userId:'user-1',relatedEntity:'MANAGED_NOTICE_CRITICAL',type:'ANNOUNCEMENT'}),
+				expect.objectContaining({userId:'user-2',relatedEntity:'MANAGED_NOTICE_CRITICAL',type:'ANNOUNCEMENT'}),
 			]),
 		}));
 		expect(mocks.pushOutboxCreateMany).toHaveBeenCalledWith({data:expect.arrayContaining([

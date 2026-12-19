@@ -150,14 +150,6 @@ export default function Settings(){
 		}catch(exception){setError(exception instanceof Error?exception.message:'Account deletion could not be completed.');setDeleting(false)}
 	}
 
-	const verification=profile?.kycStatus==='APPROVED'?'Approved':profile?.kycStatus==='REJECTED'?'Needs attention':'Pending';
-	const profileChecks=profile?[
-		{label:translate('fullName'),complete:[profile.firstName,profile.lastName].filter(Boolean).join(' ').trim().length>=2},
-		{label:translate('country'),complete:(profile.country||'').trim().length>=2},
-	]:[];
-	const completedProfileChecks=profileChecks.filter(check=>check.complete).length;
-	const profileCompletion=profileChecks.length?Math.round(completedProfileChecks/profileChecks.length*100):0;
-
 	return <><Nav/><main className="account-page mobile-settings-page" data-mobile-home={mobileHome}>
 		<section className="mobile-settings-home" aria-label="Settings menu">
 			<header className="mobile-settings-heading"><div><span>YOUR ACCOUNT</span><h1>Settings</h1><p className="settings-profile-name">{profile?.name||session?.user?.name||session?.user?.email}</p><AccountTierBadge tier={accountTier||profile?.label||''}/></div><ProfileAvatar className="mobile-settings-avatar" size={44} alt="Your profile picture" previewUrl={avatarPreviewUrl}/></header>
@@ -176,18 +168,9 @@ export default function Settings(){
 			<div className="settings-content">
 				{section==='profile'&&<><section className="account-panel card p-5" role="tabpanel"><div className="account-panel-title"><div><h2>{translate('personalProfile')}</h2><p className="account-panel-subtitle">{translate('profileDetailsSubtitle')}</p></div><UserRound size={18} className="gold" aria-hidden="true"/></div>
 					{profile&&<form onSubmit={save} className="account-form-grid">
-						<section className="account-callout md:col-span-2" aria-label="Profile completion">
-							<ShieldCheck size={16} aria-hidden="true"/>
-							<div className="min-w-0 flex-1">
-								<div className="flex flex-wrap items-center justify-between gap-2"><b>{profileCompletion===100?'Profile complete':'Complete your profile'}</b><span className="text-xs muted">{completedProfileChecks} of {profileChecks.length} complete</span></div>
-								<div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="Profile completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={profileCompletion}><div className="h-full rounded-full bg-gold transition-[width]" style={{width:`${profileCompletion}%`}}/></div>
-								{profileCompletion<100&&<p className="mt-2 text-sm muted">{profile.profileLocked?(profile.kycStatus==='APPROVED'?'Verified details are locked. Contact support to request a correction.':`Profile details are locked until ${profile.profileEditEligibleAt?new Date(profile.profileEditEligibleAt).toLocaleDateString():'the next eligible date'}.`):`Add your ${profileChecks.filter(check=>!check.complete).map(check=>check.label.toLowerCase()).join(' and ')} to finish your profile.`}</p>}
-							</div>
-							{profileCompletion<100&&!profile.profileLocked&&<a href="#profile-first-name" className="text-link">Complete</a>}
-						</section>
 						{profile.profileLocked&&<div className="account-callout md:col-span-2" role="status"><ShieldCheck size={16}/><span>{profile.kycStatus==='APPROVED'?`Verified profile details are locked as of ${profile.profileDetailsLastEditedAt?new Date(profile.profileDetailsLastEditedAt).toLocaleDateString():''}. Contact support to request a correction.`:'Profile details are temporarily locked.'} You can edit them again on {profile.profileEditEligibleAt?new Date(profile.profileEditEligibleAt).toLocaleDateString():''}. You can still change your profile photo anytime.</span></div>}
 						{profile.aureviaExchangeId&&<AureviaExchangeId id={profile.aureviaExchangeId} className="md:col-span-2"/>}
-						<div className="account-label md:col-span-2"><span>{translate('profilePhoto')}</span><div className="account-profile-identity mt-2"><ProfileAvatar className="profile-avatar" size={72} alt={translate('profilePhotoAlt')} previewUrl={avatarPreviewUrl}/><span><b>{profile.name||'Your profile'}</b><AccountTierBadge tier={accountTier||profile.label}/></span><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={translate('chooseProfilePhoto')} onChange={event=>selectAvatarFile(event.target.files?.[0]||null)}/><button className="btn min-h-11 bg-white/5" type="button" disabled={!avatarFile||avatarSaving} onClick={()=>void uploadAvatar()}>{avatarSaving?translate('uploading'):translate('uploadPhoto')}</button></div>{avatarPreviewUrl&&<small className="mt-1 block muted" role="status">Preview selected photo. Upload it to save it to your profile.</small>}<small className="mt-1 block muted">{translate('privateImage')}</small><small className="mt-1 block muted">Your photo is stored privately in server-managed storage and stays on your profile until you replace it. It is not end-to-end encrypted. Personal details are locked for 60 days after profile completion or an eligible update.</small><Link className="profile-tier-link" href="/tier">View tier requirements</Link></div>
+						<div className="account-label md:col-span-2"><span>{translate('profilePhoto')}</span><div className="account-profile-identity mt-2"><ProfileAvatar className="profile-avatar" size={72} alt={translate('profilePhotoAlt')} previewUrl={avatarPreviewUrl}/><span><b>{profile.name||'Your profile'}</b><AccountTierBadge tier={accountTier||profile.label}/></span><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={translate('chooseProfilePhoto')} onChange={event=>selectAvatarFile(event.target.files?.[0]||null)}/><button className="btn min-h-11 bg-white/5" type="button" disabled={!avatarFile||avatarSaving} onClick={()=>void uploadAvatar()}>{avatarSaving?translate('uploading'):translate('uploadPhoto')}</button></div>{avatarPreviewUrl&&<small className="mt-1 block muted" role="status">Preview selected photo. Upload it to save it to your profile.</small>}<small className="mt-1 block muted">{translate('privateImage')}</small><Link className="profile-tier-link" href="/tier">View tier requirements</Link></div>
 						<label className="account-label md:col-span-2">{translate('emailAddress')}<input className="input" type="email" autoComplete="email" value={profile.email} disabled/></label>
 						<label className="account-label">{translate('firstName')}<input id="profile-first-name" className="input" autoComplete="given-name" required maxLength={60} value={profile.firstName} disabled={profile.profileLocked} onChange={event=>setProfile({...profile,firstName:event.target.value})}/></label>
 						<label className="account-label">{translate('lastName')}<input className="input" autoComplete="family-name" maxLength={60} value={profile.lastName} disabled={profile.profileLocked} onChange={event=>setProfile({...profile,lastName:event.target.value})}/></label>
@@ -195,7 +178,6 @@ export default function Settings(){
 						<p id="settings-phone-verification-help" className="text-xs muted">Verify phone number changes below.</p>
 						<label className="account-label">{translate('country')}<input id="profile-country" className="input" autoComplete="country-name" required minLength={2} maxLength={80} value={profile.country||''} disabled={profile.profileLocked} onChange={event=>setProfile({...profile,country:event.target.value})}/></label>
 						<label className="account-label md:col-span-2">{translate('addressOptional')}<input className="input" autoComplete="street-address" maxLength={500} value={profile.address||''} disabled={profile.profileLocked} onChange={event=>setProfile({...profile,address:event.target.value})}/></label>
-						<div className="account-callout md:col-span-2"><ShieldCheck size={16}/><span>{translate('verificationStatus')}: <b>{verification}</b>. {translate('reviewYourDetails')} <a className="gold" href="/kyc">{translate('verificationPage')}</a>.</span></div>
 						<div className="md:col-span-2"><button type="submit" className="btn bg-gold text-black" disabled={profile.profileLocked||saving||loading} aria-busy={saving}>{saving?translate('saving'):translate('saveProfile')}</button>{message&&<p className="mt-3 text-sm text-profit" role="status">{message}</p>}</div>
 					</form>}
 					{loading&&!profile&&<div className="account-empty" role="status">{translate('loadingProfile')}</div>}

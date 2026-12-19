@@ -2,7 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
-import {ArrowDownLeft,ArrowUpRight,CalendarClock,CheckCircle2,RefreshCw,Repeat,Send,ShieldCheck,WalletCards} from 'lucide-react';
+import {ArrowDownLeft,ArrowUpRight,CalendarClock,CheckCircle2,RefreshCw,Repeat,Send,WalletCards} from 'lucide-react';
 import {useSession} from 'next-auth/react';
 import {formatUsd} from '@/lib/currency-format';
 import {SUPPORTED_CURRENCIES} from '@/lib/config/simulation';
@@ -178,7 +178,6 @@ export default function WalletOperationsExperience(){
 
 	return <main className="account-page wallet-internal-services">
 		<header className="account-heading"><div><span className="account-kicker">WALLET · {mode||'ACCOUNT'}</span><h1>Internal wallet services</h1><p>Transfers, bill payments, merchant checkout, subscriptions, and scheduled payments use only the selected Aurevia ledger.</p></div><button type="button" className="icon-action" aria-label="Refresh wallet services" onClick={()=>void load()}><RefreshCw size={15}/></button></header>
-		<div className="account-callout mb-4"><ShieldCheck size={17}/> Internal balances only. No bank, payment gateway, biller, merchant, broker, crypto network, or external provider is contacted. REAL uses internal S2 accounting; DEMO and Day2 remain separate.</div>
 		{error&&<div className="account-callout mb-4" role="alert">{error}</div>}
 		{message&&<div className="account-callout mb-4" role="status"><CheckCircle2 size={16}/>{message}</div>}
 		<div className="grid gap-5 lg:grid-cols-2">

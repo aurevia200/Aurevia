@@ -18,10 +18,15 @@ const schema=z.object({
 	action:z.enum(['APPROVE','REJECT','REQUEST_INFO','PROCESS','COMPLETE','FAIL']),
 	note:z.string().trim().max(500).optional(),
 	confirmInternalPosting:z.literal(true).optional(),
+	externalPaymentReference:z.string().trim().min(4).max(180).optional(),
+	confirmExternalPayout:z.literal(true).optional(),
 }).superRefine((value,context)=>{
 	if(['REJECT','REQUEST_INFO','FAIL'].includes(value.action)&&!value.note)context.addIssue({code:'custom',path:['note'],message:'An audit note is required.'});
 	if(value.action==='COMPLETE'&&value.confirmInternalPosting!==true){
 		context.addIssue({code:'custom',path:['confirmInternalPosting'],message:'Confirm that this internal Aurevia ledger withdrawal should be posted.'});
+	}
+	if(value.action==='COMPLETE'&&(!value.externalPaymentReference||value.confirmExternalPayout!==true)){
+		context.addIssue({code:'custom',path:['externalPaymentReference'],message:'Confirm the manual external payout and enter its reference before completion.'});
 	}
 });
 
@@ -97,6 +102,8 @@ export async function POST(request:Request){
 					break;
 				case 'COMPLETE': {
 					if(current.status!==FundingStatus.PROCESSING)throw new Error('WITHDRAWAL_INVALID_TRANSITION');
+					const existingPayoutReference=await tx.fundingRequest.findFirst({where:{id:{not:current.id},type:FundingType.WITHDRAWAL,status:FundingStatus.COMPLETED,processingReference:{equals:input.externalPaymentReference,mode:'insensitive'}},select:{id:true}});
+					if(existingPayoutReference)throw new Error('DUPLICATE_EXTERNAL_PAYMENT_REFERENCE');
 					if(current.amount.lt(MIN_REAL_WITHDRAWAL_USD))throw new Error('WITHDRAWAL_BELOW_MINIMUM');
 					if(current.amount.gt(MAX_REAL_WITHDRAWAL_USD))throw new Error('WITHDRAWAL_ABOVE_MAXIMUM');
 					await lockRealWalletCurrencies(tx,current.userId,[current.currency]);
@@ -109,8 +116,8 @@ export async function POST(request:Request){
 					if(fee.lt(0)||netPayout.lt(0)||!netPayout.plus(fee).equals(current.amount))throw new Error('INVALID_WITHDRAWAL_ALLOCATION');
 					const payoutAccount=await ensureSystemAccount(tx,`SYSTEM:MANUAL_WITHDRAWAL:REAL:${current.currency}`,`Administrator-confirmed withdrawal clearing`,current.currency,AccountMode.REAL);
 					const feeAccount=fee.gt(0)?await ensureSystemAccount(tx,`SYSTEM:MANUAL_WITHDRAWAL_FEE:REAL:${current.currency}`,`REAL withdrawal commission revenue`,current.currency,AccountMode.REAL):payoutAccount;
-					await postWithdrawalDebitWithFee(tx,{reference:`FUNDING:${current.id}:INTERNAL_WITHDRAWAL`,description:'Administrator-confirmed internal REAL wallet withdrawal and fee; no external payout',userAccountId:account.id,payoutAccountId:payoutAccount.id,feeAccountId:feeAccount.id,grossAmount:current.amount,netPayout,feeAmount:fee});
-					update={status:FundingStatus.COMPLETED,processingReference:null,processingConfirmedAt:stamp,completionInitiatedById:admin.id,completionProcessingReference:`INTERNAL_LEDGER:${idempotencyKey}`,settlementReference:`FUNDING:${current.id}:INTERNAL_WITHDRAWAL`,settledAt:stamp,adminNote:input.note||current.adminNote};
+					await postWithdrawalDebitWithFee(tx,{reference:`FUNDING:${current.id}:INTERNAL_WITHDRAWAL`,description:`Administrator-confirmed REAL wallet withdrawal following external payout ${input.externalPaymentReference}`,userAccountId:account.id,payoutAccountId:payoutAccount.id,feeAccountId:feeAccount.id,grossAmount:current.amount,netPayout,feeAmount:fee});
+					update={status:FundingStatus.COMPLETED,processingReference:input.externalPaymentReference,processingConfirmedAt:stamp,completionInitiatedById:admin.id,completionProcessingReference:`INTERNAL_LEDGER:${idempotencyKey}`,settlementReference:`FUNDING:${current.id}:INTERNAL_WITHDRAWAL`,settledAt:stamp,adminNote:input.note||current.adminNote};
 					nextStatus=FundingStatus.COMPLETED;
 					break;
 				}
@@ -122,12 +129,13 @@ export async function POST(request:Request){
 			await tx.auditLog.create({data:{actorId:admin.id,action:`WITHDRAWAL_${input.action}`,entity:'FUNDING',entityId:current.id,metadata:{
 				idempotencyKey,accountMode:current.accountMode,oldStatus:current.status,newStatus:nextStatus,
 				note:input.note||null,internalPostingConfirmed:input.action==='COMPLETE',
-				internalLedgerOnly:true,
+				internalLedgerOnly:true,externalPayoutConfirmed:input.action==='COMPLETE',
 				approvalInitiatedById:input.action==='APPROVE'?admin.id:current.approvalInitiatedById,
 				approvedById:input.action==='APPROVE'?admin.id:null,
 				completionInitiatedById:input.action==='COMPLETE'?admin.id:current.completionInitiatedById,
 				completionConfirmedById:input.action==='COMPLETE'?admin.id:null,
 				ledgerDebitReference:input.action==='COMPLETE'?`FUNDING:${current.id}:INTERNAL_WITHDRAWAL`:null,
+				externalPaymentReference:input.action==='COMPLETE'?input.externalPaymentReference:null,
 				grossAmount:input.action==='COMPLETE'?current.amount.toString():null,
 				feeAmount:input.action==='COMPLETE'?(current.feeAmount?.toString()??'0'):null,
 				feePercent:input.action==='COMPLETE'?(current.feePercent?.toString()??null):null,
@@ -152,7 +160,7 @@ export async function POST(request:Request){
 				REJECT:'Your withdrawal request was rejected. The reservation has been released and no ledger debit was posted. Review the request record for details.',
 				REQUEST_INFO:'An administrator needs more information about your internal wallet withdrawal request. No ledger debit was posted. Review the request record for details.',
 				PROCESS:'Your internal wallet withdrawal request is being processed by an administrator. This status does not mean funds left Aurevia.',
-				COMPLETE:`An administrator posted an internal wallet withdrawal of ${(current.creditedAmount??current.amount).toFixed(2)} ${current.currency}. This moved ledger balances only; no bank, payment provider, crypto network, or external payout was used.`,
+				COMPLETE:`An administrator confirmed an external payout with reference ${input.externalPaymentReference} and posted the corresponding internal wallet withdrawal of ${(current.creditedAmount??current.amount).toFixed(2)} ${current.currency}.`,
 				FAIL:'Your internal withdrawal request failed or was cancelled. Its reservation was released; no external payment was made. Review the transaction history for details.',
 			};
 			await createNotification(tx,{userId:current.userId,type:NotificationType.WITHDRAWAL,title:`Withdrawal ${nextStatus.toLowerCase().replaceAll('_',' ')}`,message:notificationMessage[input.action],dedupeKey:`withdrawal:${current.id}:${idempotencyKey}`,relatedEntity:'FUNDING',relatedId:current.id,actionUrl:`/wallet/transactions/${current.id}`});
@@ -161,13 +169,13 @@ export async function POST(request:Request){
 		const {receiptKey,...safeRequest}=result.request;
 		return NextResponse.json({...jsonSafe(safeRequest),hasReceipt:!!receiptKey,replayed:result.replayed},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
-		if(error instanceof ZodError)return NextResponse.json({error:'Enter a valid withdrawal action. Completion requires explicit confirmation of the internal ledger posting.'},{status:400});
+		if(error instanceof ZodError)return NextResponse.json({error:'Enter a valid withdrawal action. Completion requires confirmation of the external payout, its reference, and the internal ledger posting.'},{status:400});
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});
-		const known=['ADMIN_ACCOUNT_REQUIRED','WITHDRAWAL_NOT_FOUND','DEMO_WITHDRAWAL_DISABLED','WITHDRAWAL_SELF_REVIEW_FORBIDDEN','WITHDRAWAL_RESTRICTED','WITHDRAWAL_INVALID_TRANSITION','IDEMPOTENCY_KEY_REUSED','INSUFFICIENT_WITHDRAWABLE_FUNDS','WITHDRAWAL_BELOW_MINIMUM','WITHDRAWAL_ABOVE_MAXIMUM'];
+		const known=['ADMIN_ACCOUNT_REQUIRED','WITHDRAWAL_NOT_FOUND','DEMO_WITHDRAWAL_DISABLED','WITHDRAWAL_SELF_REVIEW_FORBIDDEN','WITHDRAWAL_RESTRICTED','WITHDRAWAL_INVALID_TRANSITION','IDEMPOTENCY_KEY_REUSED','INSUFFICIENT_WITHDRAWABLE_FUNDS','WITHDRAWAL_BELOW_MINIMUM','WITHDRAWAL_ABOVE_MAXIMUM','DUPLICATE_EXTERNAL_PAYMENT_REFERENCE'];
 		if(error instanceof Error&&known.includes(error.message)){
 			const status=error.message==='ADMIN_ACCOUNT_REQUIRED'||error.message==='WITHDRAWAL_SELF_REVIEW_FORBIDDEN'?403:error.message==='WITHDRAWAL_NOT_FOUND'?404:409;
-			const message=error.message==='ADMIN_ACCOUNT_REQUIRED'?'An active administrator account is required.':error.message==='INSUFFICIENT_WITHDRAWABLE_FUNDS'?`Approval cannot proceed while keeping at least $${REQUIRED_REAL_WITHDRAWAL_RESERVE_USD.toLocaleString('en-US')} available after reservations.`:error.message==='WITHDRAWAL_BELOW_MINIMUM'?`Completion is not available because the request is below the $${MIN_REAL_WITHDRAWAL_USD.toLocaleString('en-US')} minimum.`:error.message==='WITHDRAWAL_ABOVE_MAXIMUM'?`Completion is not available because the request exceeds the $${MAX_REAL_WITHDRAWAL_USD.toLocaleString('en-US')} maximum.`:error.message.replaceAll('_',' ').toLowerCase();
+			const message=error.message==='ADMIN_ACCOUNT_REQUIRED'?'An active administrator account is required.':error.message==='INSUFFICIENT_WITHDRAWABLE_FUNDS'?`Approval cannot proceed while keeping at least $${REQUIRED_REAL_WITHDRAWAL_RESERVE_USD.toLocaleString('en-US')} available after reservations.`:error.message==='WITHDRAWAL_BELOW_MINIMUM'?`Completion is not available because the request is below the $${MIN_REAL_WITHDRAWAL_USD.toLocaleString('en-US')} minimum.`:error.message==='WITHDRAWAL_ABOVE_MAXIMUM'?`Completion is not available because the request exceeds the $${MAX_REAL_WITHDRAWAL_USD.toLocaleString('en-US')} maximum.`:error.message==='DUPLICATE_EXTERNAL_PAYMENT_REFERENCE'?'That external payout reference is already recorded on another completed withdrawal.':'The withdrawal request could not be updated.';
 			return NextResponse.json({error:message},{status});
 		}
 		if(error&&typeof error==='object'&&'code'in error&&String(error.code)==='P2034')return NextResponse.json({error:'The request changed during processing. Retry with the same idempotency key.'},{status:409});

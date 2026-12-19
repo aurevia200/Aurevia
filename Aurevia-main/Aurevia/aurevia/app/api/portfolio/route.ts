@@ -21,12 +21,14 @@ const portfolioMarketQuoteBudgetMs=2_000;
 const zero=()=>new Prisma.Decimal(0);
 const activeInvestmentStatuses:Set<InvestmentStatus>=new Set([InvestmentStatus.PENDING_APPROVAL,InvestmentStatus.APPROVED,InvestmentStatus.ACTIVE,InvestmentStatus.PAUSED,InvestmentStatus.COMPLETED]);
 
-export async function GET(){
+export async function GET(request:Request){
  try{
   const user=await requireUser();
    const activeUser=await db.user.findUnique({where:{id:user.id},select:{accountMode:true,status:true}});
    if(!activeUser||activeUser.status!=='ACTIVE')return NextResponse.json({error:'Unauthorized'},{status:401});
    const mode=activeUser.accountMode;
+  const requestedMode=new URL(request.url).searchParams.get('accountMode');
+  if(requestedMode&&requestedMode!==mode)return NextResponse.json({error:'Portfolio account mode does not match your active account.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
   const [account,positions,realizedAggregate,paperRealizedByInstrument,investments,settledInvestments,depositAggregate,recentFunding,availableOpportunities,paperOrders,pendingWithdrawals]=await Promise.all([
    db.ledgerAccount.findUnique({where:{code:`USER:${user.id}:${mode}:USD`},select:{id:true,startingBalance:true}}),
    db.position.findMany({where:{userId:user.id,accountMode:mode,status:'OPEN'},include:{instrument:true},orderBy:{openedAt:'asc'}}),

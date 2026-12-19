@@ -1,7 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {Activity,ArrowLeft,ArrowRight,RefreshCw,RotateCcw,Search,ShieldCheck} from 'lucide-react';
+import {Activity,ArrowLeft,ArrowRight,RefreshCw,RotateCcw,Search} from 'lucide-react';
 import Nav from '@/components/Nav';
 import type {ActivityCategory,ActivityRecord} from '@/lib/activity';
 
@@ -91,10 +91,9 @@ export default function DeleteStationExperience(){
 
 	return <><Nav/><main className="account-page delete-station-page">
 		<header className="account-heading">
-			<div><span className="account-kicker">ACCOUNT · HISTORY VISIBILITY</span><h1>Delete Station</h1><p>Items removed from your activity feed stay here until you restore them.</p></div>
+			<div><span className="account-kicker">ACCOUNT · HISTORY VISIBILITY</span><h1>Delete Station</h1><p>Review hidden activity and restore items.</p></div>
 			<button className="icon-action" type="button" aria-label="Refresh Delete Station" onClick={()=>void load(offset)} disabled={loading}><RefreshCw size={15}/></button>
 		</header>
-		<div className="account-callout mb-4"><ShieldCheck size={17} aria-hidden="true"/><span>Removing history only changes what appears in your feed. Ledger entries, balances, executed trades, deposits, withdrawals, and audit records remain intact. Permanent deletion is not available for account history.</span></div>
 		<section className="account-panel card p-4 sm:p-5" aria-labelledby="delete-station-heading">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div><h2 id="delete-station-heading" className="font-semibold">Recently removed</h2><p className="mt-1 text-sm muted">{data?`${data.data.total} hidden ${data.data.total===1?'item':'items'}`:'Your private history visibility changes'}</p></div>
@@ -117,7 +116,7 @@ export default function DeleteStationExperience(){
 					<time className="text-sm muted" dateTime={item.hiddenAt||item.timestamp}>{item.hiddenAt?new Date(item.hiddenAt).toLocaleString():'Removal time unavailable'}</time>
 					<button type="button" className="button-secondary min-h-10" disabled={busy} onClick={()=>void restore([item])}><RotateCcw size={14}/>Restore</button>
 				</article>)}
-			</div>:<div className="account-empty mt-4 rounded-md border border-dashed border-white/10"><Activity size={22} aria-hidden="true"/><p className="mt-2">{data?.data.total?'No deleted history matches these filters.':'Nothing in your Delete Station.'}</p><p className="mt-1 text-sm muted">Hidden financial and activity records remain preserved and can be restored here.</p></div>}
+			</div>:<div className="account-empty mt-4 rounded-md border border-dashed border-white/10"><Activity size={22} aria-hidden="true"/><p className="mt-2">{data?.data.total?'No deleted history matches these filters.':'Nothing in your Delete Station.'}</p></div>}
 			{data&&<div className="mt-4 flex flex-wrap items-center justify-between gap-3"><span className="text-xs muted">Page {Math.floor(offset/25)+1} · {data.data.total} items</span><div className="flex gap-2"><button type="button" className="button-secondary" onClick={()=>void load(Math.max(0,offset-25))} disabled={loading||offset===0}><ArrowLeft size={13}/>Previous</button><button type="button" className="button-secondary" onClick={()=>void load(offset+25)} disabled={loading||!data.data.hasMore}>Next<ArrowRight size={13}/></button></div></div>}
 		</section>
 	</main></>;

@@ -73,6 +73,7 @@ export async function PATCH(req:Request){
 			if(admin.id===current.userId)throw new Error('FUNDING_SELF_REVIEW_FORBIDDEN');
 			if(current.accountMode===AccountMode.DEMO&&input.decision!=='REJECTED')throw new Error('DEMO_FUNDING_DISABLED');
 			if(current.type===FundingType.WITHDRAWAL)throw new Error('WITHDRAWAL_LIFECYCLE_REQUIRED');
+			if(current.type===FundingType.DEPOSIT&&input.decision==='APPROVED'&&!current.receiptKey)throw new Error('FUNDING_EVIDENCE_REQUIRED');
 			if(current.currency!=='USD'&&input.decision==='APPROVED')throw new Error('INTERNAL_USD_FUNDING_REQUIRED');
 			if(input.decision==='REQUEST_INFO'){
 				const changed=await tx.fundingRequest.updateMany({where:{id:current.id,status:{in:pendingStatuses},approvalInitiatedById:current.approvalInitiatedById},data:{status:FundingStatus.PENDING,adminNote:input.note,reviewedAt:new Date(),approvalInitiatedById:null}});
@@ -125,6 +126,7 @@ export async function PATCH(req:Request){
 		if(error instanceof Error&&error.message==='FUNDING_SELF_REVIEW_FORBIDDEN')return NextResponse.json({error:'Administrators cannot review their own funding requests.'},{status:403});
 		if(error instanceof Error&&error.message==='WITHDRAWAL_LIFECYCLE_REQUIRED')return NextResponse.json({error:'Withdrawals must use the audited approval, processing, and internal ledger confirmation workflow.'},{status:409});
 		if(error instanceof Error&&error.message==='DEMO_FUNDING_DISABLED')return NextResponse.json({error:'Deposits and withdrawals are available in REAL Mode only. Existing DEMO requests may only be rejected.'},{status:409});
+		if(error instanceof Error&&error.message==='FUNDING_EVIDENCE_REQUIRED')return NextResponse.json({error:'Payment evidence must be privately attached and reviewed before a deposit can be credited.'},{status:409});
 		if(error instanceof Error&&error.message==='INTERNAL_USD_FUNDING_REQUIRED')return NextResponse.json({error:'Only internal USD funding requests can be approved. Legacy external-currency requests may be rejected but cannot be credited.'},{status:409});
 		if(error instanceof Error&&['FUNDING_NOT_PENDING','FUNDING_ALREADY_REVIEWED','INSUFFICIENT_FUNDS','INSUFFICIENT_WITHDRAWABLE_FUNDS','WITHDRAWAL_RESTRICTED','DEPOSIT_AMOUNT_MISMATCH'].includes(error.message))return NextResponse.json({error:error.message.replaceAll('_',' ').toLowerCase()},{status:409});
 		if(error&&typeof error==='object'&&'code'in error&&String(error.code)==='P2034')return NextResponse.json({error:'The request changed during review. Refresh the funding queue and try again.'},{status:409});

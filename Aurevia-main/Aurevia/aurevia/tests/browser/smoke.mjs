@@ -29,6 +29,12 @@ try{
 	const payload=await health.json();
 	if(payload.ok!==true)throw new Error('Aurevia health endpoint did not report a healthy application.');
 
+	const policies=await page.goto(new URL('/policies',baseUrl).toString(),{waitUntil:'domcontentloaded',timeout:45_000});
+	if(policies?.status()!==200)throw new Error(`Policies page returned HTTP ${policies?.status()??'no response'}.`);
+	await page.getByRole('heading',{name:'Aurevia Policies & Conditions'}).waitFor({state:'visible',timeout:20_000});
+	if(await page.locator('.info-article > section').count()!==20)throw new Error('Policies page did not render all 20 policy sections.');
+	if(await page.locator('.info-note').count()!==0)throw new Error('Policies page rendered a standalone informational note.');
+
 	console.log(`Aurevia browser smoke test passed at ${baseUrl.origin}.`);
 }finally{
 	await browser.close();

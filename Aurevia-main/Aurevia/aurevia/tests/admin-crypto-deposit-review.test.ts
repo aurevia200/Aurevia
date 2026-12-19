@@ -44,6 +44,7 @@ beforeEach(()=>{
 	current={
 		id:depositId,userId:'user-1',status:CryptoDepositStatus.VERIFIED,asset:'BTC',network:'Bitcoin',
 		transactionHash:'submitted-hash',submittedMemo:null,approvalInitiatedById:'admin-1',
+		evidenceKey:'user-1/receipt.png',
 		creditedUsdAmount:new Prisma.Decimal('9.00'),feeUsdAmount:new Prisma.Decimal('1.00'),
 	};
 	mocks.requireAdmin.mockResolvedValue({id:'admin-1',role:'ADMIN'});
@@ -75,6 +76,13 @@ describe('single-administrator crypto deposit credit',()=>{
 	it('does not credit a final crypto deposit twice',async()=>{
 		current.status=CryptoDepositStatus.CREDITED;
 		const response=await PATCH(request({id:depositId,action:'APPROVE_CREDIT',note:'Duplicate approval'}));
+		expect(response.status).toBe(409);
+		expect(mocks.postGrossCreditWithFee).not.toHaveBeenCalled();
+	});
+
+	it('requires privately stored evidence before crediting a crypto deposit',async()=>{
+		delete current.evidenceKey;
+		const response=await PATCH(request({id:depositId,action:'APPROVE_CREDIT',note:'Review completed'}));
 		expect(response.status).toBe(409);
 		expect(mocks.postGrossCreditWithFee).not.toHaveBeenCalled();
 	});

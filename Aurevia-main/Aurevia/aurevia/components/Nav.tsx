@@ -58,7 +58,7 @@ const moreMenuGroups=[
   {href:'/settings#security',label:'Security',icon:ShieldCheck},
  ]},
  {title:'Support',links:[
-  {href:'/support#nova',label:'AI Assistant',icon:Bot},
+  {href:'/support#assistant',label:'Aurevia AI',icon:Bot},
   {href:'/support',label:'Help and support',icon:Mail},
  ]},
 ];
@@ -109,7 +109,7 @@ export default function Nav(){
   {href:'/settings#profile',label:'Profile',group:'Profile & support'},
   {href:'/settings#security',label:'Settings',group:'Profile & support'},
   {href:'/support',label:'Help & support',group:'Profile & support'},
-  {href:'/support#nova',label:'AI Assistant',group:'Profile & support'},
+  {href:'/support#assistant',label:'Aurevia AI',group:'Profile & support'},
  ];
  const currentMode=data?.user?.accountMode;
  const visibleDestinations=userDestinations.filter(item=>
@@ -130,18 +130,22 @@ export default function Nav(){
     setModeError('Unable to reach the account service. Please try again.');
     return;
    }
-   const result=await response.json().catch(()=>null) as {error?:unknown}|null;
+   const result=await response.json().catch(()=>null) as {error?:unknown;accountMode?:unknown}|null;
    if(!response.ok){
     setModeError(typeof result?.error==='string'?result.error:`Mode update failed (HTTP ${response.status}).`);
+    return;
+   }
+   if(result?.accountMode!==accountMode){
+    setModeError('The account service did not confirm the requested mode. Please try again.');
     return;
    }
    try{
     await update();
    }catch{
-    setModeError('The account mode changed, but your session could not refresh. Reload the page.');
+    setModeError('The account mode changed, but your session could not refresh. Try switching again.');
     return;
    }
-   router.refresh();close();
+   close();
   }finally{setModeBusy(false)}
  }
  async function logout(){

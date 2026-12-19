@@ -21,10 +21,10 @@ type NotificationRecord={
 };
 
 function categoryEnabled(notification:NotificationRecord,preferences:{
-	tradingAlerts:boolean;accountAlerts:boolean;marketingAnnouncements:boolean;
+	tradingAlerts:boolean;accountAlerts:boolean;
 }){
 	if(notification.type===NotificationType.SECURITY||notification.relatedEntity==='MANAGED_NOTICE_CRITICAL')return true;
-	if(notification.type===NotificationType.ANNOUNCEMENT)return preferences.marketingAnnouncements;
+	if(notification.type===NotificationType.ANNOUNCEMENT)return false;
 	if(notification.type===NotificationType.TRADE||notification.type===NotificationType.MARKET)return preferences.tradingAlerts;
 	return preferences.accountAlerts;
 }
@@ -106,7 +106,7 @@ async function processOne(id:string,now:Date){
 		where:{userId:item.userId},
 		update:{},
 		create:{userId:item.userId},
-		select:{emailEnabled:true,smsEnabled:true,tradingAlerts:true,securityAlerts:true,accountAlerts:true,marketingAnnouncements:true},
+		select:{emailEnabled:true,smsEnabled:true,tradingAlerts:true,securityAlerts:true,accountAlerts:true},
 	});
 	if(item.user.status!=='ACTIVE'){
 		await setSkipped(id,'ACCOUNT_UNAVAILABLE');

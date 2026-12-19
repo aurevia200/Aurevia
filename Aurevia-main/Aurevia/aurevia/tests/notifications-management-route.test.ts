@@ -72,7 +72,7 @@ describe('notification retention controls',()=>{
 		expect(JSON.stringify(result)).not.toContain('providerMessageId');
 	});
 
-	it('limits inbox visibility to currently published user-visible notices',async()=>{
+	it('limits managed inbox messages to currently published system-critical alerts',async()=>{
 		mocks.managedNoticeFindMany.mockResolvedValueOnce([{
 			id:'public-notice',title:'Service update',content:'A service update is available.',
 			publishedAt:new Date('2026-11-10T12:00:00.000Z'),
@@ -82,14 +82,17 @@ describe('notification retention controls',()=>{
 		expect(mocks.managedNoticeFindMany).toHaveBeenCalledWith(expect.objectContaining({
 			where:expect.objectContaining({
 				type:'ANNOUNCEMENT',status:'PUBLISHED',enabled:true,
-				visibility:{in:['USERS','SYSTEM_CRITICAL']},
+				visibility:'SYSTEM_CRITICAL',
 			}),
 		}));
 		const inboxQuery=mocks.notificationFindMany.mock.calls[0]?.[0];
 		expect(inboxQuery?.where.AND).toContainEqual({OR:[
 			{relatedEntity:null},
 			{relatedEntity:{notIn:['MANAGED_NOTICE','MANAGED_NOTICE_CRITICAL']}},
-			{relatedEntity:'MANAGED_NOTICE',relatedId:{in:['public-notice:2026-11-10T12:00:00.000Z']}},
+			{relatedEntity:'MANAGED_NOTICE_CRITICAL',relatedId:{in:['public-notice:2026-11-10T12:00:00.000Z']}},
+		]});
+		expect(inboxQuery?.where.AND).toContainEqual({OR:[
+			{type:{not:'ANNOUNCEMENT'}},
 			{relatedEntity:'MANAGED_NOTICE_CRITICAL',relatedId:{in:['public-notice:2026-11-10T12:00:00.000Z']}},
 		]});
 	});

@@ -41,7 +41,7 @@ test.describe('public routes and responsive layout',()=>{
 						await expect(page.locator('html'),`${route} (${theme})`).toHaveAttribute('data-theme-name',theme);
 						await expect(page.locator('h1:visible').first(),route).toBeVisible();
 						if(route==='/admin/login')await expect(page.locator('.admin-login-card')).toBeVisible();
-						if(route==='/support')await expect(page.getByRole('heading',{name:'Nova AI',exact:true})).toBeVisible();
+						if(route==='/support')await expect(page.getByRole('heading',{name:'Aurevia AI',exact:true})).toBeVisible();
 						if(route==='/register'){
 							await expect(page.getByRole('heading',{name:viewport.width<=680?'Create your Aurevia account':'Welcome to Aurevia Exchange.'})).toBeVisible();
 							await expect(page.getByRole('textbox',{name:'First name'})).toBeVisible();
@@ -396,36 +396,30 @@ test('PWA metadata is valid and an offline navigation displays a clear fallback'
 });
 });
 
-test('install guidance covers iOS, Android, macOS Safari, and desktop Chromium',async({browser})=>{
+test('PWA install notices are not displayed on supported browser platforms',async({browser})=>{
 	const userAgents=[
-		{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',viewport:{width:390,height:844},heading:'Add Aurevia to your Home Screen',instruction:'In your browser’s Share menu, choose “Add to Home Screen”, then confirm.'},
-		{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36',viewport:{width:390,height:844},heading:'Install Aurevia App',instruction:'Install Aurevia for a standalone app experience on this device.'},
-		{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',viewport:{width:1440,height:900},heading:'Install Aurevia App',instruction:'In supported macOS Safari versions, choose File > Add to Dock.'},
-		{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',viewport:{width:1365,height:900},heading:'Install Aurevia App',instruction:'In Chrome or Edge, choose the install icon in the address bar'},
+		{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',viewport:{width:390,height:844}},
+		{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36',viewport:{width:390,height:844}},
+		{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',viewport:{width:1440,height:900}},
+		{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',viewport:{width:1365,height:900}},
 	];
 	for(const device of userAgents){
 		const context=await browser.newContext({userAgent:device.userAgent,viewport:device.viewport});
 		try{
 			const page=await context.newPage();
 			await page.goto('/');
-			const installDialog=page.getByRole('dialog',{name:'Install Aurevia App'});
-			await expect(installDialog.getByText(device.heading)).toBeVisible();
-			await expect(installDialog.getByText(device.instruction)).toBeVisible();
-			if(device.userAgent.includes('Android')){
-				await installDialog.getByRole('button',{name:'How to install'}).click();
-				await expect(installDialog).toContainText('Open your browser menu');
-			}
+			await expect(page.getByRole('dialog',{name:'Install Aurevia App'})).toHaveCount(0);
+			await expect(page.locator('.pwa-install-banner,.pwa-update-banner')).toHaveCount(0);
 		}finally{await context.close()}
 	}
 });
 
-test('PWA update button activates the waiting service worker',async({page})=>{
+test('service worker updates do not render an announcement banner',async({page})=>{
 	await page.addInitScript(()=>{
-		const messages:string[]=[];
-		Object.defineProperty(window,'__aureviaUpdateMessages',{configurable:true,value:messages});
-		const waiting={postMessage:(message:{type:string})=>messages.push(message.type)};
+		const events:string[]=[];
+		Object.defineProperty(window,'__aureviaServiceWorkerEvents',{configurable:true,value:events});
 		const registration={
-			waiting,
+			waiting:{postMessage:()=>events.push('waiting-message')},
 			installing:null,
 			active:{postMessage:()=>{}},
 			addEventListener:()=>{},
@@ -435,18 +429,15 @@ test('PWA update button activates the waiting service worker',async({page})=>{
 		Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:{
 			controller:{},
 			ready:Promise.resolve(registration),
-			register:async()=>registration,
+			register:async()=>{events.push('registered');return registration},
 			addEventListener:()=>{},
 			removeEventListener:()=>{},
 		}});
 	});
 	await page.goto('/');
-	const banner=page.locator('.pwa-update-banner');
-	await expect(banner).toBeVisible();
-	const updateButton=banner.getByRole('button',{name:'Update now'});
-	await expect(updateButton).toBeVisible();
-	await updateButton.click();
-	await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__aureviaUpdateMessages'))).toEqual(['AUREVIA_SKIP_WAITING']);
+	await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__aureviaServiceWorkerEvents'))).toEqual(['registered']);
+	await expect(page.locator('.pwa-update-banner')).toHaveCount(0);
+	await expect(page.getByRole('dialog',{name:'Install Aurevia App'})).toHaveCount(0);
 });
 
 test('slow page navigation keeps the current page usable with the standard loading indicator',async({page})=>{
@@ -503,11 +494,20 @@ test('terms and privacy policies remain readable to signed-out visitors',async({
 	await expect(page.locator('.policy-consent-dialog')).toBeHidden();
 	await page.goto('/policies');
 	await expect(page.getByRole('heading',{name:'Aurevia Policies & Conditions'})).toBeVisible();
-	await expect(page.getByRole('heading',{name:'3. S2 simulated trading conditions'})).toBeVisible();
-	await expect(page.getByRole('heading',{name:'18. Policy updates and acceptance'})).toBeVisible();
+	await expect(page.getByRole('heading',{name:'3. Account Verification and KYC'})).toBeVisible();
+	await expect(page.getByRole('heading',{name:'20. AI Assistant and Automated Information Disclosure'})).toBeVisible();
 	await expect(page.locator('.policy-consent-dialog')).toBeHidden();
 	await page.goto('/privacy');
-	await expect(page.getByRole('heading',{name:'Privacy overview'})).toBeVisible();
+	await expect(page).toHaveURL(/\/policies#section-16$/);
+	await expect(page.getByRole('heading',{name:'16. Data Privacy and User Information'})).toBeVisible();
+	await page.goto('/risk-disclosure');
+	await expect(page).toHaveURL(/\/policies#section-13$/);
+	await page.goto('/aml-kyc');
+	await expect(page).toHaveURL(/\/policies#section-3$/);
+	await page.goto('/deposit-withdrawal-policy');
+	await expect(page).toHaveURL(/\/policies#section-6$/);
+	await page.goto('/platform-usage');
+	await expect(page).toHaveURL(/\/policies#section-14$/);
 	await expect(page.locator('.policy-consent-dialog')).toBeHidden();
 });
 

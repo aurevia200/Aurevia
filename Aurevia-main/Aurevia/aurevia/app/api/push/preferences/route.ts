@@ -10,7 +10,6 @@ export const dynamic='force-dynamic';
 const preferencesSchema=z.object({
 	accountActivity:z.boolean().optional(),
 	investmentUpdates:z.boolean().optional(),
-	announcements:z.boolean().optional(),
 }).strict().refine(value=>Object.keys(value).length>0);
 
 export async function PATCH(request:Request){
@@ -23,9 +22,9 @@ export async function PATCH(request:Request){
 			where:{userId:user.id},
 			update:input,
 			create:{userId:user.id,...input},
-			select:{accountActivity:true,investmentUpdates:true,announcements:true},
+			select:{accountActivity:true,investmentUpdates:true},
 		});
-		return NextResponse.json({ok:true,preferences},{headers:{'Cache-Control':'private, no-store'}});
+		return NextResponse.json({ok:true,preferences:{...preferences,announcements:false}},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof ZodError)return NextResponse.json({error:'Invalid notification preferences.'},{status:400});
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});

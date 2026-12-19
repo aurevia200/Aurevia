@@ -30,7 +30,7 @@ Status labels:
 | `/admin/markets` | IMPLEMENTED, NOT VERIFIED | market admin page, `/api/admin/market/*`, `/api/admin/instruments` | Provider credentials |
 | `/admin/news-feed` | IMPLEMENTED, NOT VERIFIED | `AdminEditorialNewsPanel`, `/api/admin/news-feed*` | GNews/provider runtime |
 | `/admin/notices` | IMPLEMENTED, NOT VERIFIED | `AdminNoticesPanel`, `/api/admin/notices` | Manual notice approval |
-| `/admin/nova` | IMPLEMENTED, NOT VERIFIED | Nova activity page, `/api/admin/nova-activity` | AI credentials |
+| `/admin/assistant` | IMPLEMENTED, NOT VERIFIED | Aurevia AI activity page, `/api/admin/assistant/activity` | AI credentials |
 | `/admin/operations` | IMPLEMENTED, NOT VERIFIED | `AdminOperationsPanel`, `/api/admin/operations` | Seeded orders/ledger |
 | `/admin/payments` | IMPLEMENTED, NOT VERIFIED | funding page, `/api/admin/funding*`, staged internal withdrawal lifecycle | Internal ledger-posting workflow |
 | `/admin/positions` | IMPLEMENTED, NOT VERIFIED | `AdminPositionsPanel`, `/api/admin/positions` | Seeded positions |

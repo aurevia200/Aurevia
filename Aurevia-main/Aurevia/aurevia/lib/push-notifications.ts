@@ -88,10 +88,10 @@ function configureVapid(){
 	webpush.setVapidDetails(subject,publicKey,privateKey);
 }
 
-function preferenceEnabled(notification:{type:NotificationType;relatedEntity:string|null} ,preferences:{accountActivity:boolean;investmentUpdates:boolean;announcements:boolean}){
+function preferenceEnabled(notification:{type:NotificationType;relatedEntity:string|null} ,preferences:{accountActivity:boolean;investmentUpdates:boolean}){
 	if(notification.relatedEntity==='PUSH_TEST')return true;
 	if(notification.type===NotificationType.SECURITY||notification.relatedEntity==='MANAGED_NOTICE_CRITICAL')return true;
-	if(notification.type===NotificationType.ANNOUNCEMENT)return preferences.announcements;
+	if(notification.type===NotificationType.ANNOUNCEMENT)return false;
 	if(notification.relatedEntity==='INVESTMENT'||notification.type===NotificationType.TRADE||notification.type===NotificationType.MARKET)return preferences.investmentUpdates;
 	return preferences.accountActivity;
 }
@@ -102,8 +102,8 @@ function safeActionUrl(value:string|null){
 }
 
 function safePayload(notification:{id:string;type:NotificationType;relatedEntity:string|null;actionUrl:string|null}){
-	const body=notification.type===NotificationType.ANNOUNCEMENT
-		?'A new Aurevia announcement is available.'
+	const body=notification.relatedEntity==='MANAGED_NOTICE_CRITICAL'
+		?'A critical Aurevia account alert requires your attention.'
 		:notification.relatedEntity==='INVESTMENT'||notification.type===NotificationType.TRADE||notification.type===NotificationType.MARKET
 			?'There is an update to your investments.'
 			:'There is a new update to your account.';

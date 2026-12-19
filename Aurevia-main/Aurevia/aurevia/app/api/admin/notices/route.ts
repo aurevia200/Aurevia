@@ -50,7 +50,8 @@ function validateNotice(data:{
 	if(data.type===ManagedNoticeType.TERMS&&data.visibility!==NoticeVisibility.MANDATORY_ACCEPTANCE)throw new Error('TERMS_VISIBILITY_REQUIRED');
 	if(data.visibility===NoticeVisibility.MANDATORY_ACCEPTANCE&&!policyNoticeTypes.has(data.type))throw new Error('NOTICE_TYPE_NOT_A_POLICY');
 	if(data.type!==ManagedNoticeType.ANNOUNCEMENT&&data.requiresReacceptance&&data.visibility!==NoticeVisibility.MANDATORY_ACCEPTANCE)throw new Error('REACCEPTANCE_REQUIRES_MANDATORY_VISIBILITY');
-	if(data.type===ManagedNoticeType.ANNOUNCEMENT&&data.visibility===NoticeVisibility.MANDATORY_ACCEPTANCE)throw new Error('ANNOUNCEMENT_VISIBILITY_INVALID');
+	if(data.type===ManagedNoticeType.ANNOUNCEMENT&&data.visibility!==NoticeVisibility.SYSTEM_CRITICAL)throw new Error('ANNOUNCEMENTS_DISABLED');
+	if(data.type===ManagedNoticeType.ANNOUNCEMENT&&data.requiresReacceptance)throw new Error('ANNOUNCEMENT_VISIBILITY_INVALID');
 }
 
 function snapshot(notice:{
@@ -71,7 +72,7 @@ function errorResponse(error:unknown){
 	if(isOriginError(error))return NextResponse.json({error:error instanceof Error&&error.message==='UNAUTHORIZED'?'Unauthorized':'Forbidden'},{status:error instanceof Error&&error.message==='UNAUTHORIZED'?401:403,headers:privateHeaders});
 	if(error instanceof Error&&error.message==='NOTICE_NOT_FOUND')return NextResponse.json({error:'Notice or policy version not found.'},{status:404,headers:privateHeaders});
 	if(error instanceof Error&&['NOTICE_NOT_EDITABLE','NOTICE_MUST_BE_UNPUBLISHED','PUBLISHED_POLICY_IMMUTABLE','NOTICE_TRANSITION_NOT_ALLOWED','NOTICE_STATE_CHANGED','CURRENT_TERMS_REQUIRED'].includes(error.message))return NextResponse.json({error:error.message.replaceAll('_',' ').toLowerCase()},{status:409,headers:privateHeaders});
-	if(error instanceof Error&&['NOTICE_ENDS_BEFORE_STARTS','NOTICE_EFFECTIVE_PERIOD_EXPIRED','POLICY_VERSION_REQUIRED','TERMS_VISIBILITY_REQUIRED','NOTICE_TYPE_NOT_A_POLICY','REACCEPTANCE_REQUIRES_MANDATORY_VISIBILITY','ANNOUNCEMENT_VISIBILITY_INVALID'].includes(error.message))return NextResponse.json({error:error.message.replaceAll('_',' ').toLowerCase()},{status:400,headers:privateHeaders});
+	if(error instanceof Error&&['NOTICE_ENDS_BEFORE_STARTS','NOTICE_EFFECTIVE_PERIOD_EXPIRED','POLICY_VERSION_REQUIRED','TERMS_VISIBILITY_REQUIRED','NOTICE_TYPE_NOT_A_POLICY','REACCEPTANCE_REQUIRES_MANDATORY_VISIBILITY','ANNOUNCEMENT_VISIBILITY_INVALID','ANNOUNCEMENTS_DISABLED'].includes(error.message))return NextResponse.json({error:error.message.replaceAll('_',' ').toLowerCase()},{status:400,headers:privateHeaders});
 	if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return NextResponse.json({error:'That policy version already exists. Create a new version instead.'},{status:409,headers:privateHeaders});
 	console.error('Notice management request failed.',error instanceof Error?error.name:'UnknownError');
 	return NextResponse.json({error:'Unable to update Notices & Conditions.'},{status:500,headers:privateHeaders});
@@ -131,15 +132,20 @@ export async function GET(request:Request){
 				{termsAcceptances:{none:{version:currentPolicyVersion}}},
 			],
 		};
-		const [notices,acceptances,acceptanceTotal,legalAcceptances,legalAcceptanceTotal,history,outstandingUsers,outstandingUserTotal]=await Promise.all([
-			db.managedNotice.findMany({
+		const notices=await db.managedNotice.findMany({
+				where:{OR:[
+					{type:{not:ManagedNoticeType.ANNOUNCEMENT}},
+					{type:ManagedNoticeType.ANNOUNCEMENT,visibility:NoticeVisibility.SYSTEM_CRITICAL},
+				]},
 				include:{
 					createdBy:{select:{id:true,name:true,email:true}},
 					updatedBy:{select:{id:true,name:true,email:true}},
 				},
 				orderBy:{updatedAt:'desc'},
 				take:200,
-			}),
+			});
+		const noticeIds=notices.map(notice=>notice.id);
+		const [acceptances,acceptanceTotal,legalAcceptances,legalAcceptanceTotal,history,outstandingUsers,outstandingUserTotal]=await Promise.all([
 			db.termsAcceptance.findMany({
 				include:{user:{select:{id:true,name:true,email:true,aureviaExchangeId:true}}},
 				orderBy:{acceptedAt:'desc'},
@@ -155,7 +161,7 @@ export async function GET(request:Request){
 			}),
 			db.registrationLegalAcceptance.count(),
 			db.auditLog.findMany({
-				where:{entity:'MANAGED_NOTICE'},
+				where:{entity:'MANAGED_NOTICE',entityId:{in:noticeIds}},
 				include:{actor:{select:{id:true,name:true,email:true}}},
 				orderBy:{createdAt:'desc'},
 				take:200,
@@ -215,6 +221,7 @@ export async function PATCH(request:Request){
 				const input=updateSchema.parse(body);
 				const current=await tx.managedNotice.findUnique({where:{id:input.id}});
 				if(!current)throw new Error('NOTICE_NOT_FOUND');
+				if(current.type===ManagedNoticeType.ANNOUNCEMENT&&current.visibility!==NoticeVisibility.SYSTEM_CRITICAL)throw new Error('ANNOUNCEMENTS_DISABLED');
 				if(current.status===ManagedNoticeStatus.PUBLISHED||current.status===ManagedNoticeStatus.ARCHIVED)throw new Error('NOTICE_MUST_BE_UNPUBLISHED');
 				if(current.type!==ManagedNoticeType.ANNOUNCEMENT&&current.publishedAt)throw new Error('PUBLISHED_POLICY_IMMUTABLE');
 				const {action:_,id,...changes}=input;
@@ -246,6 +253,7 @@ export async function PATCH(request:Request){
 			const input=transitionSchema.parse(body);
 			const current=await tx.managedNotice.findUnique({where:{id:input.id}});
 			if(!current)throw new Error('NOTICE_NOT_FOUND');
+			if(current.type===ManagedNoticeType.ANNOUNCEMENT&&current.visibility!==NoticeVisibility.SYSTEM_CRITICAL)throw new Error('ANNOUNCEMENTS_DISABLED');
 			const now=new Date();
 			if(current.type===ManagedNoticeType.TERMS
 				&&current.status===ManagedNoticeStatus.PUBLISHED

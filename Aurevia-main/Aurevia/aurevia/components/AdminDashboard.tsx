@@ -121,13 +121,15 @@ function DashboardAssistant({data}:{data:DashboardData}){
 				{configuration.visualizations.map(visualization=>{
 					const value=visualizationValue(visualization.id);
 					const rows=visualizationRows(visualization.id);
+					const title=['deposits_total_usd','deposits_7d_usd','withdrawals_total_usd','withdrawals_7d_usd','investments_total_usd','investments_activated_7d_usd'].includes(visualization.id)
+						?`${visualization.title} · REAL internal USD`
+						:visualization.title;
 					return <article className={`admin-ai-visualization ${visualization.type}`} key={visualization.id}>
-						<h3>{visualization.title}</h3>
+						<h3>{title}</h3>
 						{value!==null?<strong>{value}</strong>:visualization.id==='daily_funding'?<div className="admin-ai-timeseries" role="img" aria-label="Daily REAL USD deposits and withdrawals over the last seven days">{data.daily.map(day=><div key={day.date} title={`${day.date}: deposits ${money.format(day.depositsUsd)}, withdrawals ${money.format(day.withdrawalsUsd)}`}><span><i style={{height:`${day.depositsUsd/maxDaily*100}%`}}/><i style={{height:`${day.withdrawalsUsd/maxDaily*100}%`}}/></span><small>{new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined,{weekday:'short',timeZone:'UTC'})}</small></div>)}</div>:<div className="admin-ai-bars">{rows.map(([label,count])=><div key={label}><span>{label}</span><span className="admin-ai-bar-track"><i style={{width:`${count/Math.max(1,...rows.map(([,amount])=>amount))*100}%`}}/></span><b>{integer.format(count)}</b></div>)}</div>}
 					</article>;
 				})}
 			</div>}
-			{configuration.status==='success'&&<p className="admin-ai-source-note">Values are read from the loaded admin dashboard aggregates. AI selects presentation only; it cannot query or modify records.</p>}
 		</div>}
 	</section>;
 }
@@ -141,7 +143,7 @@ function PlatformChart({daily}:{daily:DashboardData['daily']}){
 	}).join(' ');
 	const barWidth=Math.min(34,Math.max(10,592/Math.max(1,daily.length)*.48));
 	return <section className="admin-panel admin-chart-panel" aria-labelledby="admin-platform-overview">
-		<header className="admin-panel-heading"><div><p className="admin-eyebrow">REAL ACCOUNT ACTIVITY</p><h2 id="admin-platform-overview">Funding activity</h2><p>Approved USD deposits and settled USD withdrawals, daily.</p></div><span className="admin-period-label">LAST 7 DAYS · REAL</span></header>
+		<header className="admin-panel-heading"><div><p className="admin-eyebrow">REAL ACCOUNT ACTIVITY</p><h2 id="admin-platform-overview">Funding activity</h2><p>Approved internal-ledger USD deposits and settled withdrawals, daily.</p></div><span className="admin-period-label">LAST 7 DAYS · REAL</span></header>
 		<div className="admin-chart-legend"><span><i className="deposit-dot"/>Deposits</span><span><i className="withdrawal-dot"/>Withdrawals</span></div>
 		{daily.length===0?<p className="admin-empty-state">Daily activity unavailable.</p>:<>
 			<svg className="admin-platform-chart" viewBox="0 0 700 250" role="img" aria-labelledby="admin-chart-title admin-chart-description">
@@ -285,7 +287,6 @@ export default function AdminDashboard(){
 				<MetricCard label="New this week" value={integer.format(data.metrics.users.newThisWeek)} detail={`Previous week ${integer.format(data.metrics.users.previousWeek)}`} change={data.metrics.users.previousWeek?((data.metrics.users.newThisWeek-data.metrics.users.previousWeek)/data.metrics.users.previousWeek)*100:null} icon={ArrowUpRight}/>
 				<MetricCard label="Pending verification" value={integer.format(data.kyc.pending)} detail={`${integer.format(data.kyc.verified)} verified · ${integer.format(data.kyc.rejected)} rejected`} icon={ShieldCheck}/>
 			</section>
-			<p className="admin-metric-disclaimer">Customer and verification counts reflect current platform account records. Funding and investment figures below are internal USD ledger records for REAL mode.</p>
 			<AdminWorkQueue queues={data.queues}/>
 			<div className="admin-dashboard-main-grid">
 				<PlatformChart daily={data.daily}/>

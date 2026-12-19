@@ -44,7 +44,14 @@ describe('transaction receipt',()=>{
 		const markup=renderToStaticMarkup(<ReceiptGenerator receipt={{...baseReceipt,status:'COMPLETED',internalLedgerOnly:true,completedAt:'2026-10-20T13:00:00.000Z'}}/>);
 		expect(markup).toContain('Completed · internal ledger withdrawal');
 		expect(markup).toContain('Transaction Successful');
-		expect(markup).toContain('No money was sent to a bank, payment provider, or blockchain network.');
+		expect(markup).toContain('No external payout was recorded.');
+	});
+
+	it('shows a completed bank payout reference separately from the internal ledger debit',()=>{
+		const markup=renderToStaticMarkup(<ReceiptGenerator receipt={{...baseReceipt,status:'COMPLETED',internalLedgerOnly:true,processingReference:'BANK-TRANSFER-903'}}/>);
+		expect(markup).toContain('Completed · payout reference recorded');
+		expect(markup).toContain('BANK-TRANSFER-903');
+		expect(markup).toContain('external payout');
 	});
 
 	it('renders as a constrained receipt card with transaction details',()=>{

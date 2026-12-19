@@ -1,5 +1,6 @@
 import {AccountMode,WithdrawalDestinationType} from '@prisma/client';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {encryptWithdrawalBeneficiary} from '@/lib/withdrawal-beneficiary';
 
 const mocks=vi.hoisted(()=>({
 	requireUser:vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('@/lib/rate-limit',()=>({rateLimit:mocks.rateLimit}));
 
 import {GET,POST} from '@/app/api/wallet/withdrawal-beneficiaries/route';
 
-const saved={id:'destination-1',nickname:'Aurevia Customer',countryCode:'US',maskedLabel:'Example Bank · ••••7890',updatedAt:new Date()};
+let saved:{id:string;nickname:string;countryCode:string;maskedLabel:string;updatedAt:Date;ciphertext:string;iv:string;authTag:string};
 
 function request(body:unknown,origin='https://aurevia.test'){
 	return new Request('https://aurevia.test/api/wallet/withdrawal-beneficiaries',{
@@ -35,6 +36,7 @@ function request(body:unknown,origin='https://aurevia.test'){
 beforeEach(()=>{
 	vi.clearAllMocks();
 	process.env.WITHDRAWAL_DESTINATION_ENCRYPTION_KEY=Buffer.alloc(32,5).toString('base64');
+	saved={id:'destination-1',nickname:'Aurevia Customer',countryCode:'US',maskedLabel:'Example Bank · ••••7890',updatedAt:new Date(),...encryptWithdrawalBeneficiary({fullName:'Aurevia Customer',bankName:'Example Bank',accountNumber:'1234567890',countryCode:'US',currency:'USD',accountType:'PERSONAL',preferred:false})};
 	mocks.requireUser.mockResolvedValue({id:'owner-1'});
 	mocks.userFindUnique.mockResolvedValue({accountMode:AccountMode.REAL,status:'ACTIVE'});
 	mocks.destinationFindMany.mockResolvedValue([saved]);

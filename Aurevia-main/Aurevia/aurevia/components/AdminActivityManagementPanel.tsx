@@ -2,7 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
-import {Archive,ArrowLeft,ArrowRight,RefreshCw,RotateCcw,Search,ShieldAlert,Trash2} from 'lucide-react';
+import {Archive,ArrowLeft,ArrowRight,RefreshCw,RotateCcw,Search,Trash2} from 'lucide-react';
 import type {ActivityCategory,ActivityRecord} from '@/lib/activity';
 import {groupByLocalDate,localDateBoundary} from '@/lib/local-date';
 
@@ -105,8 +105,7 @@ export default function AdminActivityManagementPanel(){
 	}
 
 	return <div className="account-page admin-activity-management">
-		<header className="account-heading"><div><span className="account-kicker">OPERATIONS · RECORD RETENTION</span><h1>{state==='hidden'?'Delete Station Review':'Activity Management'}</h1><p>Manage user-visible activity without changing protected financial or compliance records.</p></div><button className="icon-action" type="button" aria-label="Refresh activity" onClick={()=>void load()} disabled={!target||loading}><RefreshCw size={15}/></button></header>
-		<div className="account-callout mb-4"><ShieldAlert size={17}/><span>Deposits, withdrawals, ledger entries, executed trades, investments and security records are retained. Feed removal and archive actions never reverse or erase the underlying record.</span></div>
+		<header className="account-heading"><div><span className="account-kicker">OPERATIONS · RECORD RETENTION</span><h1>{state==='hidden'?'Delete Station Review':'Activity Management'}</h1><p>Search, filter, and review account activity.</p></div><button className="icon-action" type="button" aria-label="Refresh activity" onClick={()=>void load()} disabled={!target||loading}><RefreshCw size={15}/></button></header>
 		<section className="account-panel card p-4">
 			<div className="grid gap-3 md:grid-cols-[minmax(240px,1fr)_180px]">
 				<label className="relative"><Search size={14} className="absolute left-3 top-3.5 muted"/><input className="input pl-9" value={search} onChange={event=>{setSearch(event.target.value);setTarget(null);setData(null)}} placeholder="Search user name, email or account ID" aria-label="Search users" maxLength={120}/></label>

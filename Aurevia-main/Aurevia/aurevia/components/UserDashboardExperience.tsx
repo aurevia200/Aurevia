@@ -140,7 +140,6 @@ function MarketChartPanel({selectedSymbol,quotes}:{selectedSymbol:string;quotes:
 		</header>
 		<div className="user-chart-toolbar"><Link href={`/markets?symbol=${encodeURIComponent(selectedSymbol)}`} className="user-dashboard-panel-link">Full market view <ExternalLink size={13}/></Link></div>
 		{history?<LivePriceChart candles={history.candles} quote={quote??undefined} timeframe={timeframe} onTimeframeChange={setTimeframe} interval={history.interval} source={history.source} historyStale={history.isStale} loading={loading} error={error}/>:loading?<div className="user-chart-empty" role="status">Loading market history…</div>:<div className="user-chart-empty" role={error?'alert':'status'}>{error||'No historical market data is available for this range.'}{error&&<button type="button" className="button-secondary mt-3" onClick={()=>setHistoryRetry(value=>value+1)}>Retry history</button>}</div>}
-		<p className="user-dashboard-footnote">Historical candles are provider-sourced. They remain unavailable when an external provider cannot supply the selected symbol and timeframe.</p>
 	</section>;
 }
 
@@ -148,7 +147,7 @@ function AssetAllocation({overview}:{overview:Overview}){
 	const {formatUsd:formatDisplayUsd}=useDisplayCurrency();
 	const allocations=overview.portfolioSummary.allocations;
 	return <section className="user-dashboard-panel" aria-labelledby="user-allocation-heading">
-		<header className="user-dashboard-panel-heading"><div><span className="user-dashboard-eyebrow">ACTIVE {overview.accountMode==='REAL'?'REMOTE':'DEMO'} MODE</span><h2 id="user-allocation-heading">My portfolio</h2><p>Recorded cash, open positions, and investment principal.</p></div><Link className="user-dashboard-panel-link" href="/portfolio">Details <ArrowRight size={14}/></Link></header>
+		<header className="user-dashboard-panel-heading"><div><span className="user-dashboard-eyebrow">ACTIVE {overview.accountMode==='REAL'?'REMOTE':'DEMO'} MODE</span><h2 id="user-allocation-heading">My portfolio</h2><p>{overview.accountMode==='REAL'?'Recorded cash, open positions, and internal investment principal · external market prices.':'Recorded cash, open positions, and investment principal.'}</p></div><Link className="user-dashboard-panel-link" href="/portfolio">Details <ArrowRight size={14}/></Link></header>
 		{allocations.length?<div className="user-allocation-content">
 			<div className="user-allocation-chart" role="img" aria-label={`Portfolio allocation across ${allocations.length} asset categories`}>
 				<ResponsiveContainer width="100%" height="100%"><PieChart><Tooltip formatter={value=>formatDisplayUsd(String(value))}/><Pie data={allocations} dataKey="value" nameKey="category" innerRadius="66%" outerRadius="92%" paddingAngle={2} stroke="none">{allocations.map((item,index)=><Cell key={item.category} fill={allocationColors[index%allocationColors.length]}/>)}</Pie></PieChart></ResponsiveContainer>
@@ -156,7 +155,6 @@ function AssetAllocation({overview}:{overview:Overview}){
 			</div>
 			<div className="user-allocation-list">{allocations.map((item,index)=><div key={item.category}><span><i style={{background:allocationColors[index%allocationColors.length]}}/>{item.category}</span><b>{formatDisplayUsd(item.value)}</b><small>{Number(item.percentage).toFixed(1)}%</small></div>)}</div>
 		</div>:<div className="user-dashboard-empty"><BriefcaseBusiness size={19}/><p>No portfolio holdings are recorded for this mode yet.</p></div>}
-		<p className="user-dashboard-footnote">Open positions use fresh external market data for this internal ledger; no external custody valuation is implied.</p>
 	</section>;
 }
 
@@ -407,7 +405,6 @@ export default function UserDashboardExperience(){
 					<section className="user-support-panel"><span><LifeBuoy size={17}/></span><div><b>Need a hand?</b><small>Contact our support team.</small></div><Link href="/support" aria-label="Get help and support"><ArrowRight size={15}/></Link></section>
 				</aside>
 			</div>
-			<footer className="user-dashboard-footnote user-dashboard-disclaimer"><ShieldCheck size={14}/><span>Balances, positions, and orders are separated by account mode. REMOTE wallet funds are not auto-credited; displayed values are internal records, not proof of external custody.</span></footer>
 		</>}
 		{error&&!overview&&<div className="user-dashboard-empty user-dashboard-fatal" role="alert"><p>{error||'Your account overview could not be loaded.'}</p><button type="button" onClick={()=>void load(true)}>Try again <RefreshCw size={14}/></button></div>}
 	</main></>;

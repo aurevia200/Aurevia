@@ -3,7 +3,7 @@
 import {FormEvent,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useSession} from 'next-auth/react';
-import {ArrowUpRight,RefreshCw,ShieldCheck} from 'lucide-react';
+import {ArrowUpRight,RefreshCw} from 'lucide-react';
 import Nav from '@/components/Nav';
 import AureviaLoading from '@/components/AureviaLoading';
 import DemoAccountControls from '@/components/DemoAccountControls';
@@ -131,7 +131,6 @@ export default function InvestmentExperience(){
 
  return <><Nav/><main className="account-page investment-page">
   <header className="account-heading investment-page-heading"><div><span className="account-kicker">{translate('investmentsKicker')}</span><h1>{translate('investmentsTitle')}</h1></div><span className={`status-pill ${data?.accountMode==='REAL'?'mode-real':'mode-demo'}`}>{data?translate('portfolioAccount',{mode:data.accountMode}):translate('investmentLoadingAccount')}</span></header>
-  {data&&<div className="investment-disclosure-banner" role="note"><ShieldCheck size={16} aria-hidden="true"/><span>Internal allocations only. Funds are reserved until settlement; modeled returns are not guaranteed.</span></div>}
   {notice&&<p className="mb-3 text-sm text-profit" role="status">{notice}</p>}{error&&<div className="account-callout mb-3" role="alert"><span>{error}</span>{error===expiredSessionMessage?<Link className="text-link" href="/login?callbackUrl=%2Finvestments">Sign in</Link>:<button type="button" className="text-link" onClick={()=>void load(true)}><RefreshCw size={14}/> Retry</button>}</div>}
   {data&&<section className="investment-overview-grid" aria-label="Investment account overview">
    <article><span>Available cash</span><b>{formatDisplayUsd(data.availableBalance)}</b></article>
@@ -151,7 +150,6 @@ export default function InvestmentExperience(){
      {(opportunity.targetPrice||opportunity.stopPrice)&&<p className="investment-levels">{translate('referenceLevels')}: {translate('targetReturn')} {amount(opportunity.targetPrice,translate('investmentNotSet'))} · {translate('stopPrice')} {amount(opportunity.stopPrice,translate('investmentNotSet'))}</p>}
      <form className="investment-request-form" onSubmit={event=>reviewAllocation(event,opportunity)}><label className="account-label">{translate('amountUsd')}<input className="input" inputMode="decimal" type="number" min={Number(opportunity.minimumAmount)} max={opportunity.maximumAmount?Number(opportunity.maximumAmount):undefined} step="0.01" required value={amounts[opportunity.id]||''} onChange={event=>{setConfirmOpportunityId('');setAmounts(current=>({...current,[opportunity.id]:event.target.value}));}}/></label><div className="investment-projection"><span>{translate('illustrativeTarget')}</span><b>{target===null?translate('unavailableTarget'):amount(target,translate('unavailableTarget'))}</b><small>{translate('projectionOnly')}</small></div><button className="btn bg-gold text-black" disabled={busy===opportunity.id||!data}>{busy===opportunity.id?translate('submitting'):'Review allocation'} <ArrowUpRight size={15}/></button><button type="button" className="text-link" onClick={()=>setAmounts(current=>({...current,[opportunity.id]:String(Math.min(Number(data?.availableBalance||0),opportunity.maximumAmount?Number(opportunity.maximumAmount):Number(data?.availableBalance||0)).toFixed(2))}))} disabled={!data||Number(data.availableBalance)<Number(opportunity.minimumAmount)}>Use available balance</button></form>
      {confirmOpportunityId===opportunity.id&&<div className="investment-confirmation" role="group" aria-label={`Review ${opportunity.title} allocation`}><p>Review <b>{amount(value,translate('investmentNotSet'))}</b> from your {data?.accountMode} account to <b>{opportunity.title}</b>. Confirmation reserves funds and starts this internal allocation now or on schedule; no admin approval is needed, and the server rechecks eligibility.</p><p>{target===null?'No target estimate is configured.':`Illustrative target payout ${amount(target,translate('unavailableTarget'))}. Returns are modeled, not external or guaranteed.`}</p><div><button type="button" className="btn bg-white/5" onClick={()=>setConfirmOpportunityId('')} disabled={busy===opportunity.id}>Edit allocation</button><button type="button" className="btn bg-gold text-black" onClick={()=>void confirmAllocation(opportunity)} disabled={busy===opportunity.id}>{busy===opportunity.id?translate('submitting'):'Confirm allocation'}</button></div></div>}
-     {data.accountMode==='DEMO'&&<p className="investment-disclosure"><ShieldCheck size={14}/> DEMO account activity only. No external investment is placed.</p>}
     </article>;
    })}</div>:data?.opportunities.length?<p className="account-empty">No opportunities match these filters.</p>:<p className="account-empty">{translate('noOpportunities')}</p>}
   </section>

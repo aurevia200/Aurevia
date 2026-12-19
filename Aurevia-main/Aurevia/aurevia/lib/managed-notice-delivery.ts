@@ -3,11 +3,11 @@ import {ManagedNotice,ManagedNoticeStatus,ManagedNoticeType,NotificationType,Not
 import {enqueueNotificationDeliveries} from '@/lib/notifications';
 
 type NoticeStore=Prisma.TransactionClient;
-const userVisibleNoticeTypes:NoticeVisibility[]=[NoticeVisibility.USERS,NoticeVisibility.SYSTEM_CRITICAL];
+const criticalNoticeTypes:NoticeVisibility[]=[NoticeVisibility.SYSTEM_CRITICAL];
 
 export async function deliverNoticeToActiveUsers(tx:NoticeStore,notice:ManagedNotice){
 	if(notice.type!==ManagedNoticeType.ANNOUNCEMENT
-		||!userVisibleNoticeTypes.includes(notice.visibility)
+		||!criticalNoticeTypes.includes(notice.visibility)
 		||notice.status!==ManagedNoticeStatus.PUBLISHED
 		||!notice.enabled
 		||!notice.publishedAt)return;
@@ -38,7 +38,7 @@ export async function deliverPublishedNoticesToUser(tx:NoticeStore,userId:string
 			type:ManagedNoticeType.ANNOUNCEMENT,
 			status:ManagedNoticeStatus.PUBLISHED,
 			enabled:true,
-			visibility:{in:userVisibleNoticeTypes},
+			visibility:{in:criticalNoticeTypes},
 			OR:[{endsAt:null},{endsAt:{gt:now}}],
 		},
 		select:{id:true,title:true,content:true,publishedAt:true,visibility:true},

@@ -30,7 +30,19 @@ export async function GET(request:Request){
 			orderBy:{createdAt:'desc'},take:200,
 			include:{user:{select:{id:true,name:true,email:true,aureviaExchangeId:true,accountMode:true,status:true}},addressRecord:{select:{displayName:true,status:true,minimumAmount:true,requiredConfirmations:true}},approvalInitiatedBy:{select:{id:true,name:true,email:true}},reviewedBy:{select:{id:true,name:true,email:true}},creditedBy:{select:{id:true,name:true,email:true}}},
 		});
-		return NextResponse.json({deposits},{headers:{'Cache-Control':'private, no-store'}});
+		const history=deposits.length?await db.auditLog.findMany({
+			where:{entity:'CRYPTO_DEPOSIT',entityId:{in:deposits.map(deposit=>deposit.id)},action:{startsWith:'CRYPTO_DEPOSIT_'}},
+			orderBy:{createdAt:'asc'},
+			select:{entityId:true,action:true,createdAt:true,metadata:true,actor:{select:{id:true,name:true,email:true}}},
+		}):[];
+		const historyByDeposit=new Map<string,typeof history>();
+		for(const entry of history){
+			if(!entry.entityId)continue;
+			const entries=historyByDeposit.get(entry.entityId)||[];
+			entries.push(entry);
+			historyByDeposit.set(entry.entityId,entries);
+		}
+		return NextResponse.json({deposits:deposits.map(({evidenceKey,...deposit})=>({...deposit,hasEvidence:Boolean(evidenceKey),reviewHistory:historyByDeposit.get(deposit.id)||[]}))},{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof ZodError)return NextResponse.json({error:'Invalid deposit status.'},{status:400});
 		return NextResponse.json({error:error instanceof Error&&error.message==='UNAUTHORIZED'?'Unauthorized':'Forbidden'},{status:error instanceof Error&&error.message==='UNAUTHORIZED'?401:403});
@@ -65,6 +77,7 @@ export async function PATCH(request:Request){
 				return changed;
 			}
 			if(input.action==='INITIATE_APPROVAL'||input.action==='APPROVE_CREDIT'){
+				if(!current.evidenceKey)throw new Error('CRYPTO_DEPOSIT_EVIDENCE_REQUIRED');
 				const gross=roundUsdAmount(input.creditedUsdAmount??(current.creditedUsdAmount??new Prisma.Decimal(0)).plus(current.feeUsdAmount??new Prisma.Decimal(0)));
 				const fee=roundUsdAmount(gross.times(COMMUNITY_FINANCE_POLICY.depositFeePercent).div(100));
 				const net=roundUsdAmount(gross.minus(fee));
@@ -95,6 +108,7 @@ export async function PATCH(request:Request){
 		if(error instanceof Error&&error.message==='ADMIN_ACCOUNT_REQUIRED')return NextResponse.json({error:'An active administrator account is required.'},{status:403});
 		if(error instanceof Error&&error.message==='CRYPTO_DEPOSIT_FINAL')return NextResponse.json({error:'This crypto deposit is already in a final state.'},{status:409});
 		if(error instanceof Error&&error.message==='CRYPTO_DEPOSIT_NOT_VERIFIED')return NextResponse.json({error:'Place the submission in manual review or record its confirmations before crediting.'},{status:409});
+		if(error instanceof Error&&error.message==='CRYPTO_DEPOSIT_EVIDENCE_REQUIRED')return NextResponse.json({error:'Payment evidence is required for administrator review; it does not replace independent transaction verification.'},{status:409});
 		if(error instanceof Error&&error.message==='CRYPTO_DEPOSIT_CREDIT_INVALID')return NextResponse.json({error:'The administrator-entered crypto credit allocation is invalid.'},{status:409});
 		if(error&&typeof error==='object'&&'code'in error&&String(error.code)==='P2002')return NextResponse.json({error:'This deposit credit was already recorded.'},{status:409});
 		return NextResponse.json({error:'Unable to review the crypto deposit.'},{status:400});

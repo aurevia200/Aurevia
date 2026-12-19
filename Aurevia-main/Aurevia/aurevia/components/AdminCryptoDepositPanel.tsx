@@ -1,15 +1,18 @@
 'use client';
 
 import {useCallback,useEffect,useState} from 'react';
-import {Activity,Plus,RefreshCw,ShieldCheck,WalletCards} from 'lucide-react';
+import {Activity,Plus,RefreshCw,WalletCards} from 'lucide-react';
+import {useSession} from 'next-auth/react';
+import {openPrivateFile} from '@/lib/private-file-client';
 
 type Address={id:string;asset:string;network:string;address:string;memo:string|null;displayName:string;instructions:string;minimumAmount:string|number;requiredConfirmations:number;uniqueMemoRequired:boolean;status:'ACTIVE'|'INACTIVE';createdAt:string;_count:{deposits:number}};
-type Deposit={id:string;asset:string;network:string;receivingAddress:string;amount:string|number;intendedUsdAmount:string|number|null;creditedUsdAmount:string|number|null;transactionHash:string|null;confirmations:number;requiredConfirmations:number;status:string;adminNote:string|null;submittedAt:string;user:{name:string|null;email:string;aureviaExchangeId:string|null}};
+type Deposit={id:string;asset:string;network:string;receivingAddress:string;amount:string|number;intendedUsdAmount:string|number|null;creditedUsdAmount:string|number|null;transactionHash:string|null;confirmations:number;requiredConfirmations:number;status:string;adminNote:string|null;submittedAt:string;hasEvidence:boolean;reviewHistory:Array<{action:string;createdAt:string;actor:{name:string|null;email:string}|null}>;user:{id:string;name:string|null;email:string;aureviaExchangeId:string|null}};
 
 const assets=['BTC','ETH','USDT','USDC'];
 const networks=['Bitcoin','Ethereum','TRON','BNB Smart Chain','Polygon'];
 
 export default function AdminCryptoDepositPanel(){
+	const {data:session}=useSession();
 	const [addresses,setAddresses]=useState<Address[]>([]);
 	const [deposits,setDeposits]=useState<Deposit[]>([]);
 	const [form,setForm]=useState({asset:'BTC',network:'Bitcoin',address:'',memo:'',displayName:'',instructions:'',minimumAmount:'0',requiredConfirmations:'1',uniqueMemoRequired:false});
@@ -88,9 +91,15 @@ export default function AdminCryptoDepositPanel(){
 		finally{setBusy(false)}
 	}
 
+	async function viewEvidence(deposit:Deposit){
+		const adminId=session?.user?.id;
+		if(!adminId){setError('Sign in again to view private payment evidence.');return}
+		try{await openPrivateFile(`/api/admin/crypto/deposits/${encodeURIComponent(deposit.id)}/evidence`,deposit.user.id,adminId,'receipt')}
+		catch(exception){setError(exception instanceof Error?exception.message:'Payment evidence is unavailable.')}
+	}
+
 	return <main className="account-page admin-wallet-operations">
-		<header className="account-heading"><div><span className="account-kicker">ADMIN · CRYPTO MANUAL REVIEW</span><h1>Crypto deposits</h1><p>Manage receiving addresses and review submitted deposits. No blockchain provider or external settlement is implied.</p></div><button type="button" className="icon-action" aria-label="Refresh crypto deposits" onClick={()=>void load()}><RefreshCw size={15}/></button></header>
-		<div className="account-callout mb-4"><ShieldCheck size={17}/> Deposit addresses are application data. Users cannot prove payment by submitting a hash or copying an address. The authorized single administrator must independently verify evidence before an internal ledger credit.</div>
+		<header className="account-heading"><div><span className="account-kicker">ADMIN · CRYPTO MANUAL REVIEW</span><h1>Crypto deposits</h1><p>Manage receiving addresses and review submitted deposits.</p></div><button type="button" className="icon-action" aria-label="Refresh crypto deposits" onClick={()=>void load()}><RefreshCw size={15}/></button></header>
 		{error&&<div className="account-callout mb-3" role="alert">{error}</div>}
 		{message&&<div className="account-callout mb-3" role="status">{message}</div>}
 		<div className="grid gap-5 lg:grid-cols-2">
@@ -108,10 +117,10 @@ export default function AdminCryptoDepositPanel(){
 				<div className="mt-4 transaction-history-list">{addresses.map(address=><div className="transaction-history-row" key={address.id}><span className="transaction-history-icon is-deposit"><WalletCards size={17}/></span><span className="transaction-history-main"><b>{address.displayName} · {address.asset} · {address.network}</b><small className="break-all">{address.address}</small><time>{new Date(address.createdAt).toLocaleString()} · {address.status} · {address._count.deposits} deposits</time></span><span className="flex flex-col items-end gap-1"><button type="button" className="text-link" disabled={busy} onClick={()=>editAddress(address)}>Edit</button><button type="button" className="text-link" disabled={busy} onClick={()=>void setAddressStatus(address,address.status==='ACTIVE'?'INACTIVE':'ACTIVE')}>{address.status==='ACTIVE'?'Deactivate':'Activate'}</button>{address.status==='INACTIVE'&&address._count.deposits===0&&<button type="button" className="text-link" disabled={busy} onClick={()=>void deleteAddress(address)}>Delete safely</button>}</span></div>)}</div>
 			</section>
 			<section className="account-panel card p-5">
-				<div className="account-panel-title"><div><span className="account-kicker">NO AUTOMATIC BLOCKCHAIN VERIFICATION</span><h2><Activity size={17} className="gold"/> Review queue</h2></div></div>
+				<div className="account-panel-title"><div><span className="account-kicker">MANUAL REVIEW QUEUE</span><h2><Activity size={17} className="gold"/> Review queue</h2></div></div>
 				<label className="mb-3 grid gap-1 text-sm">Administrator review note<input className="form-input" value={reviewNote} onChange={event=>setReviewNote(event.target.value)} maxLength={500} placeholder="Required for manual review and credit actions"/></label>
 				<div className="grid gap-3 mb-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Observed confirmations<input className="form-input" type="number" min="0" max="1000" value={confirmations} onChange={event=>setConfirmations(event.target.value)}/></label><label className="grid gap-1 text-sm">USD credit amount<input className="form-input" type="number" min="0.01" step="0.01" value={creditUsd} onChange={event=>setCreditUsd(event.target.value)} placeholder="Gross USD before 10% fee"/></label></div>
-				<div className="transaction-history-list">{deposits.map(deposit=><div className="transaction-history-row" key={deposit.id}><span className="transaction-history-main"><b>{deposit.user.name||deposit.user.email}</b><small>{deposit.asset} · {deposit.network} · {deposit.status.replaceAll('_',' ')} · Hash: {deposit.transactionHash||'not submitted'}</small><time>{new Date(deposit.submittedAt).toLocaleString()} · Received address {deposit.receivingAddress.slice(0,18)}…</time></span><span className="transaction-history-amount">{deposit.amount} {deposit.asset}<small>{deposit.intendedUsdAmount?`Intended ${deposit.intendedUsdAmount} USD`: 'USD value not supplied'}</small></span><div className="flex flex-wrap justify-end gap-2">
+				<div className="transaction-history-list">{deposits.map(deposit=><div className="transaction-history-row" key={deposit.id}><span className="transaction-history-main"><b>{deposit.user.name||deposit.user.email}</b><small>{deposit.user.email} · {deposit.user.aureviaExchangeId||'No account reference'} · {deposit.asset} · {deposit.network} · {deposit.status.replaceAll('_',' ')}</small><small className="break-all">Receiving address: {deposit.receivingAddress}</small><small>Hash: {deposit.transactionHash||'not supplied'} · Confirmations recorded: {deposit.confirmations}/{deposit.requiredConfirmations}</small><time>{new Date(deposit.submittedAt).toLocaleString()}</time>{deposit.hasEvidence&&<button type="button" className="text-link mt-1 text-left" onClick={()=>void viewEvidence(deposit)}>Open private evidence</button>}{deposit.reviewHistory.length>0&&<details className="mt-1"><summary className="cursor-pointer text-xs">Review history ({deposit.reviewHistory.length})</summary><ul className="mt-1 text-xs">{deposit.reviewHistory.map((entry,index)=><li key={`${entry.action}-${index}`}>{entry.action.replaceAll('_',' ')} · {entry.actor?.name||entry.actor?.email||'System'} · {new Date(entry.createdAt).toLocaleString()}</li>)}</ul></details>}<small className="text-amber-200">Evidence is user-submitted and is not proof of blockchain settlement. Verify the transaction independently before crediting.</small></span><span className="transaction-history-amount">{deposit.amount} {deposit.asset}<small>{deposit.intendedUsdAmount?`Intended ${deposit.intendedUsdAmount} USD`: 'USD value not supplied'}</small></span><div className="flex flex-wrap justify-end gap-2">
 					{!['CREDITED','REJECTED','FAILED'].includes(deposit.status)&&<>
 						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'MARK_MANUAL_REVIEW')}>Manual review</button>
 						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'MARK_CONFIRMED')}>Record confirmations</button>

@@ -14,6 +14,18 @@ import {settleMaturedSimulatedInvestments} from './lib/demo-investment-settlemen
 import {processOpenOrders} from './lib/orders';
 import {resolveRenderApplicationUrls} from './lib/config/render-urls';
 
+let activeShutdown:((signal:'SIGTERM'|'SIGINT')=>void)|undefined;
+const handleStartupSignal=(signal:'SIGTERM'|'SIGINT')=>{
+  if(activeShutdown){
+    activeShutdown(signal);
+    return;
+  }
+  console.log(`Aurevia server received ${signal}; shutting down gracefully.`);
+  process.exit(0);
+};
+process.once('SIGTERM',()=>handleStartupSignal('SIGTERM'));
+process.once('SIGINT',()=>handleStartupSignal('SIGINT'));
+
 loadEnvConfig(process.cwd());
 if(process.env.NODE_ENV==='production'){
 	logAkedlyReadiness();
@@ -224,6 +236,27 @@ async function startServer(){
   http.once('close',()=>{stopTwelveDataStream?.();stopAlpacaStream?.()});
 
   const host=isolatedE2EHost||'0.0.0.0';
+  let shuttingDown=false;
+  const shutdown=(signal:'SIGTERM'|'SIGINT')=>{
+    if(shuttingDown)return;
+    shuttingDown=true;
+    console.log(`Aurevia development server received ${signal}; shutting down gracefully.`);
+    stopTwelveDataStream?.();
+    stopAlpacaStream?.();
+    io.close();
+    const forceExit=setTimeout(()=>process.exit(0),5_000);
+    forceExit.unref();
+    if(http.listening){
+      http.close(()=>{
+        clearTimeout(forceExit);
+        process.exit(0);
+      });
+    }else{
+      clearTimeout(forceExit);
+      process.exit(0);
+    }
+  };
+  activeShutdown=shutdown;
   http.listen(port,host,()=>{
     console.log(`Aurevia Exchange HTTP server listening on ${host}:${port}`);
     void prepareApplication();

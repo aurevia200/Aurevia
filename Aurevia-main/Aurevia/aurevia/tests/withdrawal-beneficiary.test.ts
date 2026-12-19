@@ -11,7 +11,7 @@ afterEach(()=>{
 describe('encrypted withdrawal beneficiary details',()=>{
 	it('encrypts bank details at rest and decrypts them only with the configured key',()=>{
 		process.env.WITHDRAWAL_DESTINATION_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64');
-		const details={fullName:'Aurevia Customer',bankName:'Example Bank',accountNumber:'1234567890',countryCode:'US',currency:'USD'};
+		const details={fullName:'Aurevia Customer',bankName:'Example Bank',accountNumber:'1234567890',countryCode:'US',currency:'USD',accountType:'PERSONAL' as const,preferred:false};
 		const encrypted=encryptWithdrawalBeneficiary(details);
 
 		expect(encrypted.ciphertext).not.toContain(details.accountNumber);
@@ -21,7 +21,7 @@ describe('encrypted withdrawal beneficiary details',()=>{
 
 	it('fails closed without a valid 32-byte encryption key',()=>{
 		delete process.env.WITHDRAWAL_DESTINATION_ENCRYPTION_KEY;
-		expect(()=>encryptWithdrawalBeneficiary({fullName:'Aurevia Customer',bankName:'Example Bank',accountNumber:'1234567890',countryCode:'US',currency:'USD'}))
+		expect(()=>encryptWithdrawalBeneficiary({fullName:'Aurevia Customer',bankName:'Example Bank',accountNumber:'1234567890',countryCode:'US',currency:'USD',accountType:'PERSONAL',preferred:false}))
 			.toThrow('WITHDRAWAL_DESTINATION_ENCRYPTION_KEY_REQUIRED');
 	});
 });

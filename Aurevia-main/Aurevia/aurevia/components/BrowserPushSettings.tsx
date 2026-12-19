@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import {Bell,Check,LoaderCircle,ShieldCheck} from 'lucide-react';
 import {classifyPushBrowser,detectIOSDevice,detectIOSVersion,forgetPushEndpointHash,hashBrowserPushEndpoint,rememberedPushEndpointHash,rememberPushEndpointHash,requestPushPermission,supportsBrowserPush,type PushBrowserFeatures,type PushBrowserIssue} from '@/lib/push-browser';
 
-type Preferences={accountActivity:boolean;investmentUpdates:boolean;announcements:boolean};
+type Preferences={accountActivity:boolean;investmentUpdates:boolean};
 type PushDevice={id:string;createdAt:string;expiresAt:string|null;lastDeliveredAt:string|null;isCurrentDevice:boolean};
 type PushStatus={
 	available:boolean;
@@ -14,7 +14,7 @@ type PushStatus={
 	preferences:Preferences;
 };
 
-const defaultPreferences:Preferences={accountActivity:true,investmentUpdates:true,announcements:false};
+const defaultPreferences:Preferences={accountActivity:true,investmentUpdates:true};
 
 function decodePublicKey(value:string){
 	const base64=value.replaceAll('-','+').replaceAll('_','/');
@@ -205,7 +205,7 @@ export default function BrowserPushSettings(){
 		if(!status||busy)return;
 		setBusy(true);setError('');setMessage('');
 		try{
-			const preferences=await fetch('/api/push/preferences',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({accountActivity:false,investmentUpdates:false,announcements:false})});
+			const preferences=await fetch('/api/push/preferences',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({accountActivity:false,investmentUpdates:false})});
 			const preferenceResult=await readResponse(preferences) as {preferences:Preferences};
 			const currentDevice=status.devices.find(device=>device.isCurrentDevice);
 			if(localSubscription||currentDevice){
@@ -255,7 +255,7 @@ export default function BrowserPushSettings(){
 
 	const permission=features?.permission||'unsupported';
 	const permissionLabel=permission==='unsupported'?'Unavailable':permission==='granted'?'Allowed':permission==='denied'?'Blocked':'Not requested';
-	const enabled=status?.preferences.accountActivity||status?.preferences.investmentUpdates||status?.preferences.announcements;
+	const enabled=status?.preferences.accountActivity||status?.preferences.investmentUpdates;
 	const currentDevice=status?.devices.some(device=>device.isCurrentDevice)||false;
 	const currentSubscription=Boolean(localSubscription||currentDevice);
 	const guidance=issueMessage(issue);
@@ -303,7 +303,6 @@ export default function BrowserPushSettings(){
 			<legend>Notification preferences</legend>
 			<label><input type="checkbox" checked={status?.preferences.accountActivity??defaultPreferences.accountActivity} onChange={event=>void updatePreferences({accountActivity:event.target.checked})}/><span><b>Account activity</b><small>Funding, verification, card and security updates.</small></span></label>
 			<label><input type="checkbox" checked={status?.preferences.investmentUpdates??defaultPreferences.investmentUpdates} onChange={event=>void updatePreferences({investmentUpdates:event.target.checked})}/><span><b>Investment updates</b><small>Investment and trading activity.</small></span></label>
-			<label><input type="checkbox" checked={status?.preferences.announcements??defaultPreferences.announcements} onChange={event=>void updatePreferences({announcements:event.target.checked})}/><span><b>Optional announcements</b><small>Important updates published by Aurevia administrators.</small></span></label>
 		</fieldset>
 	</section>;
 }

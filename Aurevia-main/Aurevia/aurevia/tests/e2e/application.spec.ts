@@ -446,15 +446,14 @@ test('public stories publish for visitors and members with role, schedule, expir
 	}
 });
 
-test('support fallback gives correct account-mode and funding guidance',async({page})=>{
+test('support backend failures are reported without a fabricated answer',async({page})=>{
 	await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
-	await page.route('**/api/support/nova',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Support assistant unavailable.'})}));
+	await page.route('**/api/support/assistant',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Aurevia AI is temporarily unavailable.'})}));
 	await page.goto('/support');
-	await page.getByRole('textbox',{name:'Ask Nova AI'}).fill('How do REAL and DEMO account modes work?');
+	await page.getByRole('textbox',{name:'Ask Aurevia AI'}).fill('How do REAL and DEMO account modes work?');
 	await page.getByRole('button',{name:'Send question'}).click();
-	await expect(page.getByText(/DEMO trades are practice activity/)).toBeVisible();
-	await expect(page.getByText(/new REAL account orders use Aurevia Wallet funds for S2 execution inside Aurevia/)).toBeVisible();
-	await expect(page.getByText(/does not send an external payment or payout/)).toBeVisible();
+	await expect(page.getByRole('alert')).toContainText('Aurevia AI is temporarily unavailable.');
+	await expect(page.getByText(/DEMO trades are practice activity/)).toHaveCount(0);
 });
 
 test('provider health reports market data and internal REAL execution',async({page})=>{
@@ -479,6 +478,8 @@ test('Aurevia Verify is first-party and legacy upload flows fail closed',async({
 	await page.goto('/tier');
 	await expect(page.getByRole('heading',{name:'Your account tier.'})).toBeVisible();
 	await expect(page.getByRole('progressbar',{name:'Account tier progression'})).toBeVisible();
+	await expect(page.getByText('Complete your profile',{exact:true})).toHaveCount(0);
+	await expect(page.getByText('Profile complete',{exact:true})).toHaveCount(0);
 	await selectAccountMode(page,'REAL');
 	await page.goto('/kyc');
 	await expect(page.getByRole('heading',{name:'First-party verification centre'})).toBeVisible();
@@ -1650,7 +1651,7 @@ test('watchlists persist across refresh and remain isolated between accounts',as
 	await expect(page.locator('.live-watch-row').filter({hasText:'AAPL'})).toBeVisible();
 
 	const installDialog=page.getByRole('dialog',{name:'Install Aurevia App'});
-	if(await installDialog.isVisible())await installDialog.getByRole('button',{name:'Not now'}).click();
+	await expect(installDialog).toHaveCount(0);
 	await logout(page);
 	await loginAs(page,fixture('LEGACY_USER_EMAIL'),fixture('LEGACY_USER_PASSWORD'));
 	await page.goto('/markets');
@@ -2343,6 +2344,38 @@ test('account-mode changes initialize and isolate wallet, trade, history, and su
 	await expect(page.locator('.account-heading .status-pill')).toContainText('DEMO');
 	await page.goto('/trade');
 	await expect(page.getByRole('button',{name:'Place BUY order'})).toBeEnabled();
+	const chartInstrument=page.locator('.trade-chart-header .account-kicker');
+	const selectedInstrument=await chartInstrument.textContent();
+	const timeframeGroup=page.getByRole('group',{name:'Chart timeframe'});
+	await expect(timeframeGroup).toBeVisible();
+	let fullDocumentLoads=0;
+	let chartHistoryRequests=0;
+	page.on('load',()=>{fullDocumentLoads++});
+	page.on('request',request=>{
+		if(/\/api\/live-markets\/[^/?]+/.test(new URL(request.url()).pathname))chartHistoryRequests++;
+	});
+	const requestsBeforeTimeframeChange=chartHistoryRequests;
+	const fiveMinuteTimeframe=timeframeGroup.getByRole('button',{name:'5m',exact:true});
+	await fiveMinuteTimeframe.click();
+	await expect(fiveMinuteTimeframe).toHaveAttribute('aria-pressed','true');
+	await expect.poll(()=>chartHistoryRequests).toBeGreaterThan(requestsBeforeTimeframeChange);
+	const chartCanvas=page.locator('.trade-live-chart canvas').first();
+	await expect(chartCanvas).toBeVisible();
+	await chartCanvas.evaluate(canvas=>canvas.setAttribute('data-switch-preserved','true'));
+	const historyRequestCount=chartHistoryRequests;
+	await selectAccountMode(page,'REAL');
+	await expect(page.locator('.account-heading .status-pill')).toContainText('REAL');
+	await expect(chartInstrument).toHaveText(selectedInstrument||'');
+	await expect(timeframeGroup.getByRole('button',{name:'5m',exact:true})).toHaveAttribute('aria-pressed','true');
+	await expect(page.locator('.trade-live-chart canvas[data-switch-preserved="true"]')).toHaveCount(1);
+	expect(fullDocumentLoads).toBe(0);
+	expect(chartHistoryRequests).toBe(historyRequestCount);
+	await selectAccountMode(page,'DEMO');
+	await expect(page.locator('.account-heading .status-pill')).toContainText('DEMO');
+	await expect(chartInstrument).toHaveText(selectedInstrument||'');
+	await expect(timeframeGroup.getByRole('button',{name:'5m',exact:true})).toHaveAttribute('aria-pressed','true');
+	expect(fullDocumentLoads).toBe(0);
+	expect(chartHistoryRequests).toBe(historyRequestCount);
 	await page.goto('/support');
 	await page.getByRole('button',{name:'Contact Admin'}).click();
 	const subject=`Mode-scoped support ${randomUUID().slice(0,8)}`;
@@ -2549,9 +2582,9 @@ test('REAL funding remains internal and orders fail closed without market data',
 		const reviewerProoflessApproval=await reviewerPage.request.patch('/api/admin/funding',{data:{id:fixture('REAL_DEPOSIT_NO_PROOF_ID'),decision:'APPROVED'}});
 		expect(reviewerProoflessApproval.status()).toBe(403);
 		const prooflessDepositApproval=await adminPage.request.patch('/api/admin/funding',{data:{id:fixture('REAL_DEPOSIT_NO_PROOF_ID'),decision:'APPROVED'}});
-		expect(prooflessDepositApproval.status()).toBe(200);
-		expect(Number((await prooflessDepositApproval.json()).creditedAmount)).toBe(67.5);
-		expect(Number((await prooflessDepositApproval.json()).feeAmount)).toBe(7.5);
+		expect(prooflessDepositApproval.status()).toBe(409);
+		expect((await prooflessDepositApproval.json()).error).toContain('Payment evidence');
+		expect(await db.ledgerTransaction.findUnique({where:{reference:`FUNDING:${fixture('REAL_DEPOSIT_NO_PROOF_ID')}:APPROVED`}})).toBeNull();
 		const reviewerDepositApproval=await reviewerPage.request.patch('/api/admin/funding',{data:{id:fixture('REAL_DEPOSIT_ID'),decision:'APPROVED'}});
 		expect(reviewerDepositApproval.status()).toBe(403);
 		const depositApproval=await adminPage.request.patch('/api/admin/funding',{data:{id:fixture('REAL_DEPOSIT_ID'),decision:'APPROVED'}});
@@ -2570,8 +2603,8 @@ test('REAL funding remains internal and orders fail closed without market data',
 		expect(fundingHistory.find((row:{id:string})=>row.id===fixture('REAL_WITHDRAWAL_ID'))).toMatchObject({status:'PENDING_REVIEW',accountMode:'REAL'});
 	}finally{await Promise.all([adminContext.close(),reviewerContext.close()]);}
 
-	await expect.poll(async()=>Number((await page.request.get('/api/wallet').then(response=>response.json())).balance)).toBe(180);
-	await expect.poll(async()=>Number((await page.request.get('/api/wallet').then(response=>response.json())).withdrawableBalance)).toBe(155);
+	await expect.poll(async()=>Number((await page.request.get('/api/wallet').then(response=>response.json())).balance)).toBe(112.5);
+	await expect.poll(async()=>Number((await page.request.get('/api/wallet').then(response=>response.json())).withdrawableBalance)).toBe(87.5);
 	const executionQuoteResponse=await page.request.get('/api/live-markets?symbols=AAPL');
 	const executionMarket=await executionQuoteResponse.json();
 	if(process.env.AUREVIA_E2E_TWELVE_DATA_MOCK==='1'){
@@ -3002,9 +3035,8 @@ test('DEMO accounts cannot access investments while REAL investments remain inte
 			await expect(page.getByLabel('BTC address')).toHaveCount(0);
 			await expect(page.locator('input[type="file"]')).toHaveCount(0);
 		await page.goto('/investments');
-		await expect(page.getByText('Internal allocations only. Funds are reserved until settlement; modeled returns are not guaranteed.')).toBeVisible();
-		const selectedTheme=await page.locator('html').getAttribute('data-theme-name');
-		await expect(page.locator('.investment-disclosure-banner')).toHaveCSS('color',selectedTheme==='premium-dashboard'?'rgb(100, 113, 104)':'rgb(161, 175, 164)');
+		await expect(page.getByText('Internal allocations only. Funds are reserved until settlement; modeled returns are not guaranteed.')).toHaveCount(0);
+		await expect(page.locator('.investment-disclosure-banner')).toHaveCount(0);
 		const realRequestResponse=await page.request.post('/api/investments',{headers:{'Idempotency-Key':randomUUID()},data:{opportunityId:opportunity.id,amount:500}});
 		expect(realRequestResponse.status()).toBe(201);
 		const realRequest=await realRequestResponse.json();
@@ -3193,28 +3225,28 @@ test('admin can target an offer to multiple users and closing it preserves accep
 	}
 });
 
-test('Nova escalation reaches admin and admin response appears with notification',async({page})=>{
+test('Aurevia AI support escalation reaches admin and admin response appears with notification',async({page})=>{
 	const subject=`E2E support ${randomUUID().slice(0,8)}`;
 	const reply='Temporary Playwright admin response.';
 	await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
 	await page.goto('/support');
-	await expect(page.getByRole('heading',{name:'Nova AI',exact:true})).toBeVisible();
+	await expect(page.getByRole('heading',{name:'Aurevia AI',exact:true})).toBeVisible();
 	const wallet=await page.request.get('/api/wallet').then(response=>response.json());
-	const novaResponse=await page.request.post('/api/support/nova',{data:{question:'What is my wallet balance?',conversationId:randomUUID()}});
+	const novaResponse=await page.request.post('/api/support/assistant',{data:{question:'What is my wallet balance?',conversationId:randomUUID()}});
 	expect(novaResponse.status()).toBe(200);
 	expect((await novaResponse.json()).answer).toContain(String(wallet.balance));
-	const portfolioReply=await page.request.post('/api/support/nova',{data:{question:'What are my positions and order history?',conversationId:randomUUID(),userId:'another-user-id'}});
+	const portfolioReply=await page.request.post('/api/support/assistant',{data:{question:'What are my positions and order history?',conversationId:randomUUID(),userId:'another-user-id'}});
 	expect(portfolioReply.status()).toBe(200);
 	expect((await portfolioReply.json()).answer).toContain('DEMO account');
 	expect((await portfolioReply.json()).answer).toContain('order history contains');
-	const watchlistReply=await page.request.post('/api/support/nova',{data:{question:'What is my watchlist?',conversationId:randomUUID()}});
+	const watchlistReply=await page.request.post('/api/support/assistant',{data:{question:'What is my watchlist?',conversationId:randomUUID()}});
 	expect((await watchlistReply.json()).answer).toContain('cannot read a saved watchlist from the server');
-	const notificationReply=await page.request.post('/api/support/nova',{data:{question:'How many unread notifications do I have?',conversationId:randomUUID()}});
+	const notificationReply=await page.request.post('/api/support/assistant',{data:{question:'How many unread notifications do I have?',conversationId:randomUUID()}});
 	expect((await notificationReply.json()).answer).toMatch(/\d+ unread notification/);
-	const investmentReply=await page.request.post('/api/support/nova',{data:{question:'What are my investment requests and available plans?',conversationId:randomUUID()}});
+	const investmentReply=await page.request.post('/api/support/assistant',{data:{question:'What are my investment requests and available plans?',conversationId:randomUUID()}});
 	expect(investmentReply.status()).toBe(200);
 	expect((await investmentReply.json()).answer).toContain('Investment allocations are not available in DEMO mode');
-	const paymentReply=await page.request.post('/api/support/nova',{data:{question:'How do I make a deposit?',conversationId:randomUUID()}});
+	const paymentReply=await page.request.post('/api/support/assistant',{data:{question:'How do I make a deposit?',conversationId:randomUUID()}});
 	expect((await paymentReply.json()).answer).toContain('DEMO');
 	expect((await paymentReply.json()).answer).toContain('DEMO funds are virtual and remain separate from REAL account balances.');
 	const supportContact=await page.request.get('/api/support/contact').then(response=>response.json());
@@ -3438,7 +3470,7 @@ test('administrator email sign-in persists through refresh and logout removes ad
 	await expect(page).toHaveURL(/\/login/);
 });
 
-test('account navigation exposes learning, news, activity, conversion, and Nova assistant',async({page})=>{
+test('account navigation exposes learning, news, activity, conversion, and Aurevia AI',async({page})=>{
 	await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
 	await dismissInstallPrompt(page);
 	await selectAccountMode(page,'REAL');
@@ -3449,9 +3481,9 @@ test('account navigation exposes learning, news, activity, conversion, and Nova 
 	await expect(menu.getByRole('link',{name:'News & updates'})).toBeVisible();
 	await expect(menu.getByRole('link',{name:'Account activity'})).toBeVisible();
 	await expect(menu.getByRole('link',{name:'Currency conversion'})).toBeVisible();
-	await menu.getByRole('link',{name:'AI Assistant'}).click();
-	await expect(page).toHaveURL(/\/support#nova$/);
-	await expect(page.locator('#nova')).toBeInViewport();
+	await menu.getByRole('link',{name:'Aurevia AI'}).click();
+	await expect(page).toHaveURL(/\/support#assistant$/);
+	await expect(page.locator('#assistant')).toBeInViewport();
 });
 
 test('admin ledger adjustments update isolated DEMO and REAL accounts with audit and idempotency',async({browser,page})=>{
@@ -3729,23 +3761,23 @@ test('administrator user and KYC actions persist and report protected actions',a
 	await expect.poll(async()=>db.user.findUniqueOrThrow({where:{id:user.id},select:{status:true}}).then(account=>account.status)).toBe('ACTIVE');
 });
 
-test('Nova activity is redacted and visible only to administrators',async({page})=>{
+test('Aurevia AI activity is redacted and visible only to administrators',async({page})=>{
 	await loginAs(page,fixture('USER_EMAIL'),fixture('USER_PASSWORD'));
 	await selectAccountMode(page,'DEMO');
 	const userId=await page.request.get('/api/auth/session').then(async response=>(await response.json()).user.id as string);
 	const question='What is my balance? e2e-private-question-marker';
-	const novaResponse=await page.request.post('/api/support/nova',{data:{question}});
+	const novaResponse=await page.request.post('/api/support/assistant',{data:{question}});
 	expect(novaResponse.status()).toBe(200);
-	const calculation=await page.request.post('/api/support/nova',{data:{question:'calculate position size: risk $100, entry $50, stop $45, target $60, long'}});
+	const calculation=await page.request.post('/api/support/assistant',{data:{question:'calculate position size: risk $100, entry $50, stop $45, target $60, long'}});
 	expect(calculation.status()).toBe(200);
 	expect(await calculation.json()).toMatchObject({answer:expect.stringContaining('20 units')});
-	const forbidden=await page.request.get('/api/admin/nova-activity');
+	const forbidden=await page.request.get('/api/admin/assistant/activity');
 	expect(forbidden.status()).toBe(403);
 
 	const symbol=fixture('INSTRUMENT_A');
 	const beforeOrders=await page.request.get('/api/orders').then(response=>response.json() as Promise<Array<{id:string}>>);
 	await page.goto('/support');
-	await page.getByLabel('Ask Nova AI').fill(`prepare demo order: buy 2 ${symbol}`);
+	await page.getByLabel('Ask Aurevia AI').fill(`prepare demo order: buy 2 ${symbol}`);
 	await page.getByRole('button',{name:'Send question'}).click();
 	const confirmOrder=page.getByRole('button',{name:'Confirm S2 · DEMO order'});
 	await expect(confirmOrder).toBeVisible();
@@ -3761,18 +3793,18 @@ test('Nova activity is redacted and visible only to administrators',async({page}
 	expect(confirmed).toBeTruthy();
 	expect(confirmed).toMatchObject({instrument:{symbol},side:'BUY',status:'FILLED'});
 	expect(Number(confirmed?.quantity)).toBe(2);
-	const unsupportedOrder=await page.request.post('/api/support/nova',{data:{question:`prepare limit order: buy 1 ${symbol} at $10`}});
+	const unsupportedOrder=await page.request.post('/api/support/assistant',{data:{question:`prepare limit order: buy 1 ${symbol} at $10`}});
 	expect(unsupportedOrder.status()).toBe(200);
 	expect(await unsupportedOrder.json()).toMatchObject({answer:expect.stringContaining('market-order previews only')});
 	await selectAccountMode(page,'REAL');
-	const realDraft=await page.request.post('/api/support/nova',{data:{question:`prepare demo order: buy 1 ${symbol}`}});
+	const realDraft=await page.request.post('/api/support/assistant',{data:{question:`prepare demo order: buy 1 ${symbol}`}});
 	expect(realDraft.status()).toBe(200);
-	expect(await realDraft.json()).toMatchObject({answer:expect.stringContaining('REAL trading is not available through Nova')});
+	expect(await realDraft.json()).toMatchObject({answer:expect.stringContaining('REAL trading is not submitted by Aurevia AI')});
 	await selectAccountMode(page,'DEMO');
 
 	await logout(page);
 	await loginAs(page,fixture('ADMIN_EMAIL'),fixture('ADMIN_PASSWORD'));
-	const report=await page.request.get('/api/admin/nova-activity');
+	const report=await page.request.get('/api/admin/assistant/activity');
 	expect(report.status()).toBe(200);
 	const events=await report.json();
 	const event=events.find((item:{userId:string;eventTypes:string[]})=>item.userId===userId&&item.eventTypes.includes('WALLET_BALANCE_LOOKUP'));
@@ -4025,6 +4057,8 @@ test('REAL withdrawal requests reserve balance until internal ledger posting occ
 		const deposit=await page.request.post('/api/wallet',{headers:{'Idempotency-Key':randomUUID()},data:{type:'DEPOSIT',amount:100,currency:'USD'}});
 		expect(deposit.status()).toBe(201);
 		const depositRequest=await deposit.json();
+		const depositEvidence=await page.request.post(`/api/wallet/${depositRequest.id}/receipt`,{multipart:{file:{name:'deposit.png',mimeType:'image/png',buffer:PNG.sync.write(new PNG({width:1,height:1}))}}});
+		expect(depositEvidence.status()).toBe(201);
 		expect(Number((await page.request.get('/api/wallet').then(response=>response.json())).balance)).toBe(0);
 
 		await loginAs(adminPage,fixture('ADMIN_EMAIL'),fixture('ADMIN_PASSWORD'));
@@ -4085,7 +4119,7 @@ test('REAL withdrawal requests reserve balance until internal ledger posting occ
 		const processing=await adminPage.request.post('/api/admin/funding/withdrawal',{headers:{'Idempotency-Key':processingKey},data:{id:request.id,action:'PROCESS'}});
 		expect(processing.status()).toBe(200);
 		const completionKey=randomUUID();
-		const internalPosting={id:request.id,action:'COMPLETE',confirmInternalPosting:true};
+		const internalPosting={id:request.id,action:'COMPLETE',confirmInternalPosting:true,confirmExternalPayout:true,externalPaymentReference:`E2E-PAYOUT-${randomUUID()}`};
 		const completed=await adminPage.request.post('/api/admin/funding/withdrawal',{headers:{'Idempotency-Key':completionKey},data:internalPosting});
 		expect(completed.status()).toBe(200);
 		const replay=await adminPage.request.post('/api/admin/funding/withdrawal',{headers:{'Idempotency-Key':completionKey},data:internalPosting});
@@ -4239,6 +4273,8 @@ test('REAL internal deposit request remains uncredited until administrator appro
 		expect(request).toMatchObject({type:'DEPOSIT',status:'PENDING_REVIEW',currency:'USD',amount:'20',hasReceipt:false});
 		expect(Number(after.balance)).toBe(Number(before.balance));
 		expect(Number(after.withdrawableBalance)).toBe(Number(before.withdrawableBalance));
+		const evidence=await page.request.post(`/api/wallet/${request.id}/receipt`,{multipart:{file:{name:'deposit.png',mimeType:'image/png',buffer:PNG.sync.write(new PNG({width:1,height:1}))}}});
+		expect(evidence.status()).toBe(201);
 		const unauthorizedApproval=await reviewerPage.request.patch('/api/admin/funding',{data:{id:request.id,decision:'APPROVED',note:'Unauthorized reviewer attempt'}});
 		expect(unauthorizedApproval.status()).toBe(403);
 		const unchanged=await page.request.get('/api/wallet').then(response=>response.json());
@@ -4262,7 +4298,7 @@ test('REAL internal transaction detail preserves pending review status',async({p
 	const response=await page.goto(`/wallet/transactions/${fixture('REAL_DETAIL_ID')}`);
 	expect(response?.status()).toBe(200);
 	await expect(page.getByRole('heading',{name:'Deposit request',exact:true})).toBeVisible();
-	await expect(page.getByText(/No payment processor, broker, bank, or cryptocurrency network is contacted/i)).toBeVisible();
+	await expect(page.getByText(/Aurevia does not automatically verify blockchain settlement/i)).toBeVisible();
 	await expect(page.getByText(/This request awaits administrator review/i)).toBeVisible();
 	await expect(page.getByText(/User-submitted information for administrator review; not independently verified/i)).toBeVisible();
 });
@@ -4350,6 +4386,8 @@ test('approved internal deposit receipts show gross amount, deducted fee, net cr
 		const deposit=await page.request.post('/api/wallet',{headers:{'Idempotency-Key':randomUUID()},data:{type:'DEPOSIT',amount:100,currency:'USD',note:`E2E-${randomUUID()}`}});
 		expect(deposit.status()).toBe(201);
 		const request=await deposit.json();
+		const evidence=await page.request.post(`/api/wallet/${request.id}/receipt`,{multipart:{file:{name:'deposit.png',mimeType:'image/png',buffer:PNG.sync.write(new PNG({width:1,height:1}))}}});
+		expect(evidence.status()).toBe(201);
 		await logout(page);
 		const approval=await adminPage.request.patch('/api/admin/funding',{data:{id:request.id,decision:'APPROVED',note:'Administrator verified the internal ledger request'}});
 		expect(approval.status()).toBe(200);
@@ -4470,14 +4508,15 @@ test('profile settings persist for the owner and remain inaccessible to signed-o
 	expect(initialProfile).toMatchObject({twoFactorEnabled:false,twoFactorAvailable:true});
 	await page.goto('/settings#profile');
 	await expect(page.getByRole('button',{name:/Open chat support/})).toBeVisible();
-	await expect(page.getByText('Complete your profile',{exact:true})).toBeVisible();
+	await expect(page.getByText('Complete your profile',{exact:true})).toHaveCount(0);
+	await expect(page.getByText(/Verification status:/)).toHaveCount(0);
 	await page.getByLabel('First name').fill('Complete');
 	await page.getByLabel('Last name').fill('Profile');
 	await page.locator('#profile-country').fill('Test Country');
 	await page.getByRole('button',{name:'Save profile'}).click();
 	await expect(page.getByRole('status').filter({hasText:'Profile saved successfully.'})).toBeVisible();
 	await expect.poll(()=>page.request.get('/api/profile').then(response=>response.json())).toMatchObject({name:'Complete Profile',country:'Test Country'});
-	await expect(page.getByText('Profile complete',{exact:true})).toBeVisible();
+	await expect(page.getByText('Profile complete',{exact:true})).toHaveCount(0);
 	const updated=await page.request.patch('/api/profile',{data:{name:'Temporary Settings Update',country:'Test Country',address:'Isolated test address',twoFactorEnabled:true}});
 	expect(updated.status()).toBe(423);
 	expect((await updated.json()).error).toMatch(/locked/i);
@@ -4748,7 +4787,7 @@ test('browser notification settings explain denied permission without prompting 
 	await expectNoHorizontalOverflow(page);
 });
 
-test('iOS browser tabs receive Home Screen Web Push installation guidance',async({page})=>{
+test('iOS browser tabs keep custom install notices hidden',async({page})=>{
 	const settingsUser=await createIsolatedDemoUser('push-ios-tab');
 	await page.addInitScript(()=>{
 		Object.defineProperty(navigator,'userAgent',{configurable:true,value:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'});
@@ -4757,7 +4796,8 @@ test('iOS browser tabs receive Home Screen Web Push installation guidance',async
 	await page.goto('/settings#preferences');
 	await waitForStartup(page);
 	await expect(page.getByText(/Web Push is available only after Aurevia is added to the Home Screen/)).toBeVisible();
-	await expect(page.locator('.pwa-install-tip')).toContainText(/Share.*Add to Home Screen/);
+	await expect(page.getByRole('dialog',{name:'Install Aurevia App'})).toHaveCount(0);
+	await expect(page.locator('.pwa-install-banner')).toHaveCount(0);
 	await expect(page.getByRole('button',{name:'Enable notifications'})).toBeDisabled();
 });
 

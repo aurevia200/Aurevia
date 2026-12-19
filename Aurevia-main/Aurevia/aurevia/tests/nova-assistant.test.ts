@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {calculateTradePlan,formatTradePlan,hasDemoOrderIntent,missingTradePlanInputs,parseDemoOrderIntent,parseTradePlan,requestsUnsupportedOrderType} from '../lib/nova-assistant';
 
-describe('Nova position sizing assistance',()=>{
+describe('Aurevia AI position sizing assistance',()=>{
 	it('parses an explicit DEMO-order intent without creating an order',()=>{
 		expect(parseDemoOrderIntent('prepare demo order: buy 2 E2EABCDEF/USD')).toEqual({side:'BUY',quantity:2,symbol:'E2EABCDEF/USD'});
 		expect(parseDemoOrderIntent('sell -2 AAPL')).toBeNull();

@@ -59,7 +59,7 @@ const groups=[
 		{href:'/admin/audit-logs',label:'Notifications & audit',icon:Bell},
 		{href:'/admin/settings',label:'Settings',icon:SlidersHorizontal},
 		{href:'/admin/deleted-items',label:'Deleted items',icon:Trash2},
-		{href:'/admin/nova',label:'Nova activity',icon:MessageSquareText},
+		{href:'/admin/assistant',label:'Aurevia AI activity',icon:MessageSquareText},
 	]},
 ];
 

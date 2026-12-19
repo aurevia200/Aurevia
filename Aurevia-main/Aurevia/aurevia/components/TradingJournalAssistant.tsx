@@ -3,7 +3,7 @@
 import {FormEvent,useState} from 'react';
 import {BookOpenCheck,LoaderCircle,Send} from 'lucide-react';
 
-type Reflection={reflection:string;observations:string[];questions:string[];caveat:string};
+type Reflection={reflection:string;observations:string[];questions:string[]};
 
 export default function TradingJournalAssistant(){
 	const [question,setQuestion]=useState('');
@@ -27,12 +27,12 @@ export default function TradingJournalAssistant(){
 	}
 
 	return <section className="account-panel card mt-4 p-5" aria-labelledby="trading-journal-heading">
-		<div className="account-panel-title"><div><h2 id="trading-journal-heading"><BookOpenCheck size={17} className="gold"/> AI trading journal</h2><p className="account-panel-subtitle">A neutral reflection on aggregated closed-trade outcomes from the last 90 days. Historical results do not predict future outcomes.</p></div></div>
+		<div className="account-panel-title"><div><h2 id="trading-journal-heading"><BookOpenCheck size={17} className="gold"/> AI trading journal</h2><p className="account-panel-subtitle">A neutral reflection on aggregated closed-trade outcomes from the last 90 days.</p></div></div>
 		<form className="admin-ai-assistant-form" onSubmit={ask}>
 			<label htmlFor="trading-journal-question">Reflection prompt</label>
 			<div><input id="trading-journal-question" value={question} onChange={event=>setQuestion(event.target.value)} minLength={3} maxLength={500} placeholder="What patterns appear in my recent closed trades?" required/><button type="submit" disabled={busy||question.trim().length<3}>{busy?<LoaderCircle size={15} className="animate-spin"/>:<Send size={15}/>} {busy?'Reflecting…':'Reflect'}</button></div>
 		</form>
 		{error&&<p className="admin-command-center-message is-error" role="alert">{error}</p>}
-		{reflection&&<div className="admin-ai-assistant-answer" role="status"><p><strong>Generated reflection</strong> · {reflection.reflection}</p>{reflection.observations.length>0&&<ul>{reflection.observations.map((item,index)=><li key={`${index}-${item}`}>{item}</li>)}</ul>}{reflection.questions.length>0&&<><strong>Questions for your journal</strong><ul>{reflection.questions.map((item,index)=><li key={`${index}-${item}`}>{item}</li>)}</ul></>}<p>{reflection.caveat}</p></div>}
+		{reflection&&<div className="admin-ai-assistant-answer" role="status"><p><strong>Generated reflection</strong> · {reflection.reflection}</p>{reflection.observations.length>0&&<ul>{reflection.observations.map((item,index)=><li key={`${index}-${item}`}>{item}</li>)}</ul>}{reflection.questions.length>0&&<><strong>Questions for your journal</strong><ul>{reflection.questions.map((item,index)=><li key={`${index}-${item}`}>{item}</li>)}</ul></>}</div>}
 	</section>;
 }

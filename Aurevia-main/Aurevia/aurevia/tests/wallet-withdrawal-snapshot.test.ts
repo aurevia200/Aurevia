@@ -61,6 +61,9 @@ function request(idempotencyKey=key){
 		body:JSON.stringify({type:FundingType.WITHDRAWAL,amount:30000,currency:'USD',withdrawalDestinationId:'destination-1'}),
 	});
 }
+function walletRequest(accountMode?:AccountMode){
+	return new Request(`https://aurevia.test/api/wallet${accountMode?`?accountMode=${accountMode}`:''}`);
+}
 
 beforeEach(()=>{
 	vi.clearAllMocks();
@@ -109,6 +112,13 @@ beforeEach(()=>{
 });
 
 describe('internal wallet funding requests',()=>{
+	it('rejects wallet data requests for a mode other than the authenticated account mode',async()=>{
+		const response=await GET(walletRequest(AccountMode.DEMO));
+
+		expect(response.status).toBe(409);
+		expect(mocks.ensureUserLedger).not.toHaveBeenCalled();
+	});
+
 	it('rejects a withdrawal when no fresh authentication marker exists',async()=>{
 		tx.securitySession.updateMany.mockResolvedValueOnce({count:0});
 		const response=await POST(request('missing-fresh-authentication'));
@@ -229,7 +239,7 @@ describe('wallet GET degraded history handling',()=>{
 		mocks.ensureUserLedger.mockResolvedValue({id:'usd-account',currency:'USD'});
 		mocks.balance.mockResolvedValue(new Prisma.Decimal('1250.25'));
 
-		const response=await GET();
+		const response=await GET(walletRequest());
 		const payload=await response.json();
 
 		expect(response.status).toBe(200);

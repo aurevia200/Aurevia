@@ -21,7 +21,7 @@ export async function GET(){
 		await requireAdmin();
 		const since=new Date(Date.now()-30*24*60*60*1000);
 		const records=await db.auditLog.findMany({
-			where:{entity:'NOVA_ACTIVITY',createdAt:{gte:since}},
+			where:{entity:{in:['NOVA_ACTIVITY','AUREVIA_AI_ACTIVITY']},createdAt:{gte:since}},
 			select:{id:true,actorId:true,action:true,entityId:true,metadata:true,createdAt:true},
 			orderBy:{createdAt:'desc'},
 			take:100,
@@ -35,7 +35,7 @@ export async function GET(){
 				id:record.id,
 				userId:record.actorId,
 				conversationId:safeText(record.entityId,64),
-				action:record.action==='NOVA_USER_CONTEXT_LOOKUP'||record.action==='NOVA_MARKET_DATA_LOOKUP'?record.action:'NOVA_ACTIVITY',
+				action:['NOVA_USER_CONTEXT_LOOKUP','NOVA_MARKET_DATA_LOOKUP','AUREVIA_AI_USER_CONTEXT_LOOKUP','AUREVIA_AI_MARKET_DATA_LOOKUP','AUREVIA_AI_NUANCE_SESSION_TOKEN_ISSUED'].includes(record.action)?record.action:'AUREVIA_AI_ACTIVITY',
 				eventTypes,
 				accountMode:metadata.accountMode==='DEMO'||metadata.accountMode==='REAL'?metadata.accountMode:null,
 				symbol:safeText(metadata.symbol,16),
@@ -50,7 +50,7 @@ export async function GET(){
 	}catch(error){
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
 		if(error instanceof Error&&error.message==='FORBIDDEN')return NextResponse.json({error:'Forbidden'},{status:403});
-		console.error('Nova activity report could not be loaded.');
-		return NextResponse.json({error:'Nova activity is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+		console.error('Aurevia AI activity report could not be loaded.');
+		return NextResponse.json({error:'Aurevia AI activity is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
 	}
 }

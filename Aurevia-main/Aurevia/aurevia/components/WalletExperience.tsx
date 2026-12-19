@@ -28,7 +28,7 @@ type WalletData={accountMode:'DEMO'|'REAL';aureviaExchangeId:string|null;balance
 type FundingOptionsResponse={accountMode:'DEMO'|'REAL';fundingStatus:'DEMO'|'AVAILABLE';simulationAvailable?:boolean;supportedCurrencies?:readonly string[];realFundingAvailable:boolean;realWithdrawalAvailable:boolean;manualDepositReviewAvailable:boolean;internalLedgerOnly:boolean};
 type KycData={kycStatus:string;documents:number;verificationProfileSubmitted:boolean;depositEnabled:boolean;withdrawalEnabled:boolean;accountRestricted:boolean;restrictionReason:string|null;canWithdraw?:boolean};
 type WalletActivity={id:string;source:string;action:string;timestamp:string;asset:string;amount:string;status:string;link:string};
-type WithdrawalBeneficiary={id:string;nickname:string;countryCode:string;maskedLabel:string};
+type WithdrawalBeneficiary={id:string;nickname:string;countryCode:string;maskedLabel:string;accountType:string;preferred:boolean};
 
 const money=(amount:number,currency='USD')=>currency==='USD'?formatUsd(amount):`${amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:8})} ${currency}`;
 const statuses:Record<string,string>={PENDING:'Pending',PENDING_REVIEW:'Pending administrator review',PROCESSING:'Internal processing',APPROVED:'Approved · amount reserved',COMPLETED:'Completed · internal ledger',FAILED:'Failed · reservation released',REVERSED:'Reversed',REJECTED:'Rejected',CANCELLED:'Cancelled'};
@@ -103,6 +103,17 @@ export default function WalletExperience(){
 	const [beneficiaryAccountNumber,setBeneficiaryAccountNumber]=useState('');
 	const [beneficiaryCountry,setBeneficiaryCountry]=useState('US');
 	const [beneficiaryCurrency,setBeneficiaryCurrency]=useState('USD');
+	const [beneficiaryType,setBeneficiaryType]=useState('PERSONAL');
+	const [beneficiaryBankCode,setBeneficiaryBankCode]=useState('');
+	const [beneficiaryRoutingCode,setBeneficiaryRoutingCode]=useState('');
+	const [beneficiarySwiftBic,setBeneficiarySwiftBic]=useState('');
+	const [beneficiaryIban,setBeneficiaryIban]=useState('');
+	const [beneficiaryBranch,setBeneficiaryBranch]=useState('');
+	const [beneficiaryAddress,setBeneficiaryAddress]=useState('');
+	const [beneficiaryDescription,setBeneficiaryDescription]=useState('');
+	const [beneficiaryNickname,setBeneficiaryNickname]=useState('');
+	const [beneficiaryPreferred,setBeneficiaryPreferred]=useState(false);
+	const [editingBeneficiaryId,setEditingBeneficiaryId]=useState('');
 	const [beneficiaryError,setBeneficiaryError]=useState('');
 	const [confirming,setConfirming]=useState(false);
 	const [message,setMessage]=useState('');
@@ -285,15 +296,56 @@ export default function WalletExperience(){
 	async function saveWithdrawalBeneficiary(){
 		setSubmitting(true);setError('');setBeneficiaryError('');
 		try{
-			const response=await fetchWithTimeout('/api/wallet/withdrawal-beneficiaries',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({
-				fullName:beneficiaryName,bankName:beneficiaryBank,accountNumber:beneficiaryAccountNumber,countryCode:beneficiaryCountry,currency:beneficiaryCurrency,
-			})},10_000);
+			const payload={
+				fullName:beneficiaryName,bankName:beneficiaryBank,accountNumber:beneficiaryAccountNumber||undefined,
+				countryCode:beneficiaryCountry,currency:beneficiaryCurrency,accountType:beneficiaryType,
+				bankCode:beneficiaryBankCode||undefined,routingCode:beneficiaryRoutingCode||undefined,
+				swiftBic:beneficiarySwiftBic||undefined,iban:beneficiaryIban||undefined,
+				branchName:beneficiaryBranch||undefined,beneficiaryAddress:beneficiaryAddress||undefined,
+				description:beneficiaryDescription||undefined,nickname:beneficiaryNickname||undefined,preferred:beneficiaryPreferred,
+			};
+			const endpoint=editingBeneficiaryId
+				?`/api/wallet/withdrawal-beneficiaries/${encodeURIComponent(editingBeneficiaryId)}`
+				:'/api/wallet/withdrawal-beneficiaries';
+			const response=await fetchWithTimeout(endpoint,{method:editingBeneficiaryId?'PATCH':'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)},10_000);
 			const result=await response.json();
 			if(!response.ok)throw new Error(result.error||'Unable to save the bank beneficiary.');
 			setBeneficiaryId(result.beneficiary.id);
-			setBeneficiaryName('');setBeneficiaryBank('');setBeneficiaryAccountNumber('');
+			setEditingBeneficiaryId('');setBeneficiaryName('');setBeneficiaryBank('');setBeneficiaryAccountNumber('');
+			setBeneficiaryBankCode('');setBeneficiaryRoutingCode('');setBeneficiarySwiftBic('');setBeneficiaryIban('');
+			setBeneficiaryBranch('');setBeneficiaryAddress('');setBeneficiaryDescription('');setBeneficiaryNickname('');setBeneficiaryPreferred(false);
+			setMessage(editingBeneficiaryId?'Saved bank beneficiary updated.':'Bank beneficiary saved securely.');
 			await load();
 		}catch(exception){setBeneficiaryError(exception instanceof Error?exception.message:'Unable to save the bank beneficiary.')}
+		finally{setSubmitting(false)}
+	}
+
+	async function editWithdrawalBeneficiary(id:string){
+		setSubmitting(true);setBeneficiaryError('');
+		try{
+			const response=await fetchWithTimeout(`/api/wallet/withdrawal-beneficiaries/${encodeURIComponent(id)}`,{cache:'no-store'},10_000);
+			const result=await response.json();
+			if(!response.ok)throw new Error(result.error||'Unable to load beneficiary details.');
+			const details=result.beneficiary.details;
+			setEditingBeneficiaryId(id);setBeneficiaryId(id);setBeneficiaryName(details.fullName);setBeneficiaryBank(details.bankName);
+			setBeneficiaryAccountNumber(details.accountNumber);setBeneficiaryCountry(details.countryCode);setBeneficiaryCurrency(details.currency);
+			setBeneficiaryType(details.accountType||'PERSONAL');setBeneficiaryBankCode(details.bankCode||'');setBeneficiaryRoutingCode(details.routingCode||'');
+			setBeneficiarySwiftBic(details.swiftBic||'');setBeneficiaryIban(details.iban||'');setBeneficiaryBranch(details.branchName||'');
+			setBeneficiaryAddress(details.beneficiaryAddress||'');setBeneficiaryDescription(details.description||'');
+			setBeneficiaryNickname(result.beneficiary.nickname);setBeneficiaryPreferred(details.preferred===true);
+			setMessage(`Editing ${result.beneficiary.nickname}. Bank details are shown only in this owner-authenticated edit form.`);
+		}catch(exception){setBeneficiaryError(exception instanceof Error?exception.message:'Unable to load beneficiary details.')}
+		finally{setSubmitting(false)}
+	}
+
+	async function setPreferredWithdrawalBeneficiary(id:string){
+		setSubmitting(true);setBeneficiaryError('');
+		try{
+			const response=await fetchWithTimeout(`/api/wallet/withdrawal-beneficiaries/${encodeURIComponent(id)}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({preferred:true})},10_000);
+			const result=await response.json();
+			if(!response.ok)throw new Error(result.error||'Unable to update preferred beneficiary.');
+			await load();
+		}catch(exception){setBeneficiaryError(exception instanceof Error?exception.message:'Unable to update preferred beneficiary.')}
 		finally{setSubmitting(false)}
 	}
 
@@ -390,13 +442,11 @@ export default function WalletExperience(){
 		</>}
 		{workflow&&<Link className="wallet-back-link" href="/wallet"><ArrowRight size={15}/> Back to wallet overview</Link>}
 		{workflow&&<>
-		{data.accountMode==='REAL'&&type==='DEPOSIT'&&<div className="account-callout account-mode-notice"><span>REAL trading and deposits are available before KYC. Withdrawals require approved KYC.</span></div>}
 		{realWithdrawalBlocked&&<div className="account-callout account-mode-notice"><span>{profile?.accountRestricted?translate('accountRestrictedNotice'):translate('withdrawalDisabled')}{profile?.restrictionReason?` ${profile.restrictionReason}`:''}</span><Link className="text-link" href="/support">{translate('contactSupportAction')}</Link></div>}
 		{type==='WITHDRAWAL'&&realWithdrawalKycBlocked&&!realWithdrawalBlocked&&<div className="account-callout account-mode-notice"><span>REAL withdrawals require approved KYC.</span><Link className="text-link" href="/kyc">{translate('openVerification')}</Link></div>}
 		{type==='DEPOSIT'&&profile?.depositEnabled===false&&<div className="account-callout account-mode-notice" role="status"><span>Deposits are disabled for your account. Contact an administrator for assistance.</span></div>}
 		{type==='WITHDRAWAL'&&profile&&!profile.withdrawalEnabled&&!realWithdrawalBlocked&&<div className="account-callout account-mode-notice" role="status"><span>Withdrawals are disabled for your account by an administrator.</span></div>}
 		{type==='WITHDRAWAL'&&profile?.canWithdraw===false&&!realWithdrawalBlocked&&profile.withdrawalEnabled&&<div className="account-callout account-mode-notice" role="status"><span>Withdrawals are available only after the first completed investment trade.</span></div>}
-		{type==='WITHDRAWAL'&&data.accountMode==='REAL'&&<div className="account-callout account-mode-notice" role="status"><span>Withdrawal requests are checked against your REAL available ledger balance, including pending reservations. Approval reserves the amount; an administrator posts the internal ledger debit after the required confirmations. No external settlement occurs.</span></div>}
 		{data.accountMode==='REAL'&&((type==='DEPOSIT'&&!realFundingAvailable&&!manualDepositReviewAvailable)||(type==='WITHDRAWAL'&&!realWithdrawalAvailable))&&<div className="account-callout account-mode-notice" role="status"><span>{fundingUnavailableMessage(fundingStatus)}</span></div>}
 		{data.accountMode==='REAL'&&profileLoadError&&<div className="account-callout account-mode-notice" role="status"><span>{profileLoadError} REAL funding requests remain disabled until this status can be verified.</span></div>}
 		<section className="wallet-balance-panel">
@@ -405,7 +455,7 @@ export default function WalletExperience(){
 				<div className="text-xs uppercase tracking-[0.18em] text-emerald-200/80">Internal {data.accountMode} balance · {displayCurrency} display</div>
 				<div className={`wallet-balance-value mt-2 text-3xl font-semibold text-white${walletLoading&&!hasWalletData?' is-loading':''}`}>{walletLoading&&!hasWalletData?<span className="wallet-balance-skeleton" aria-label="Loading wallet balance"/>:!hasWalletData||data.balance===null?'Unavailable':balanceVisible?displayMoney(Number(data.balance)):`•••••• ${displayCurrency}`}</div>
 				<div className="mt-1 text-sm text-slate-300">{displayCurrency==='USD'?'Account balance':'Approximate · USD ledger'}</div>
-				{data.accountMode==='REAL'&&<div className="mt-3 border-t border-white/10 pt-3 text-sm text-slate-300">Available for internal withdrawal after reservations and S2-profit exclusions: <b className="text-white">{!hasWalletData||data.withdrawableBalance===null||data.withdrawableBalance===undefined?'Unavailable':balanceVisible?money(Number(data.withdrawableBalance),'USD'):'•••••• USD'}</b><p className="mt-1 text-xs muted">S2 trading and investment profits cannot be withdrawn. Approval reserves eligible funds; an administrator posts the final debit to Aurevia’s internal ledger. No external payout occurs.</p></div>}
+				{data.accountMode==='REAL'&&<div className="mt-3 border-t border-white/10 pt-3 text-sm text-slate-300">Available for internal withdrawal after reservations and S2-profit exclusions: <b className="text-white">{!hasWalletData||data.withdrawableBalance===null||data.withdrawableBalance===undefined?'Unavailable':balanceVisible?money(Number(data.withdrawableBalance),'USD'):'•••••• USD'}</b><p className="mt-1 text-xs muted">S2 trading and investment profits cannot be withdrawn. Approval reserves eligible funds. An administrator manually executes any bank payout and records its reference with the internal ledger debit.</p></div>}
 			</div>
 			<p className="wallet-demo-note">{hasWalletData?translate('walletDemoNote'):'Balance could not be retrieved. No balance is assumed.'}</p>
 			<div className="wallet-currency-list">{data.balances.filter(item=>item.currency!=='BTC').map(item=><span key={item.currency}>{balanceVisible?money(Number(item.balance),item.currency):`${item.currency} ••••••`}</span>)}</div>
@@ -435,10 +485,8 @@ export default function WalletExperience(){
 		<div className="account-content-grid">
 			<section className="account-panel card p-5"><div className="account-panel-title"><div><h2>{translate('fundingRequest')}</h2><p className="account-panel-subtitle">{translate('fundingRequestSubtitle')}</p></div><WalletCards size={18} className="gold" aria-hidden="true"/></div>
 				{data.accountMode==='DEMO'?<div className="account-callout account-mode-notice mt-4" role="status">Deposits and withdrawals are available in REAL Mode only.</div>:<>
-				<div className="account-callout account-mode-notice mt-4" role="status">Internal Aurevia ledger requests only. Administrator review does not initiate a bank, payment-provider, or blockchain transaction.</div>
 				<div className="wallet-type-switch" role="group" aria-label={translate('fundingRequestType')}><button type="button" aria-pressed={type==='DEPOSIT'} onClick={()=>{setType('DEPOSIT');setConfirming(false)}}><ArrowDownLeft size={15}/> {translate('deposit')}</button><button type="button" aria-pressed={type==='WITHDRAWAL'} onClick={()=>{setType('WITHDRAWAL');setConfirming(false)}}><ArrowUpRight size={15}/> {translate('withdrawal')}</button></div>
 				<form onSubmit={submit} className="mt-4 space-y-4">
-					{type==='DEPOSIT'&&<div className="account-callout account-mode-notice" role="status"><strong>Internal deposit request</strong><p className="mt-1">Submitting a request does not make a payment or change your balance. The request remains pending until the administrator independently verifies and approves it.</p><p className="mt-1">{translate('screenshotEvidenceHint')}</p></div>}
 					{type==='WITHDRAWAL'&&<div className="account-panel border border-white/10 p-4">
 						<label className="account-label">Saved bank beneficiary
 							<select className="input mt-1" value={beneficiaryId} onChange={event=>setBeneficiaryId(event.target.value)} required>
@@ -447,23 +495,34 @@ export default function WalletExperience(){
 							</select>
 						</label>
 						{beneficiaryError&&<p className="mt-2 text-sm text-loss" role="alert">{beneficiaryError}</p>}
-						{beneficiaries.length>0&&<div className="mt-2 flex flex-wrap gap-3">{beneficiaries.map(item=><button key={item.id} className="text-link" type="button" disabled={submitting} onClick={()=>void removeWithdrawalBeneficiary(item.id)}>Remove {item.nickname}</button>)}</div>}
-						<details className="mt-4">
-							<summary className="cursor-pointer text-sm font-medium">Add a bank beneficiary</summary>
+						{beneficiaries.length>0&&<div className="mt-2 grid gap-2">{beneficiaries.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{item.nickname} · {item.maskedLabel} · {item.accountType.replaceAll('_',' ')}{item.preferred?' · Preferred':''}</span><span className="flex gap-3"><button className="text-link" type="button" disabled={submitting} onClick={()=>void editWithdrawalBeneficiary(item.id)}>Edit</button>{!item.preferred&&<button className="text-link" type="button" disabled={submitting} onClick={()=>void setPreferredWithdrawalBeneficiary(item.id)}>Set preferred</button>}<button className="text-link text-loss" type="button" disabled={submitting} onClick={()=>void removeWithdrawalBeneficiary(item.id)}>Remove</button></span></div>)}</div>}
+						<details className="mt-4" open={Boolean(editingBeneficiaryId)}>
+							<summary className="cursor-pointer text-sm font-medium">{editingBeneficiaryId?'Edit bank beneficiary':'Add a bank beneficiary'}</summary>
 							<div className="mt-3 grid gap-3 sm:grid-cols-2">
 								<label className="account-label">Beneficiary full name<input className="input mt-1" autoComplete="name" minLength={2} maxLength={120} value={beneficiaryName} onChange={event=>setBeneficiaryName(event.target.value)}/></label>
 								<label className="account-label">Bank name<input className="input mt-1" autoComplete="organization" minLength={2} maxLength={120} value={beneficiaryBank} onChange={event=>setBeneficiaryBank(event.target.value)}/></label>
-								<label className="account-label">Account number<input className="input mt-1" autoComplete="off" inputMode="text" minLength={6} maxLength={34} value={beneficiaryAccountNumber} onChange={event=>setBeneficiaryAccountNumber(event.target.value)}/></label>
+								<label className="account-label">Account number or destination identifier<input className="input mt-1" autoComplete="off" inputMode="text" maxLength={34} value={beneficiaryAccountNumber} onChange={event=>setBeneficiaryAccountNumber(event.target.value)}/></label>
+								<label className="account-label">Account type<select className="input mt-1" value={beneficiaryType} onChange={event=>setBeneficiaryType(event.target.value)}><option value="PERSONAL">Personal bank account</option><option value="BUSINESS">Business bank account</option><option value="SAVINGS">Savings account</option><option value="CURRENT">Current / checking account</option><option value="INTERNATIONAL">International bank account</option><option value="OTHER">Other supported destination</option></select></label>
 								<label className="account-label">Country code<input className="input mt-1" autoComplete="country" minLength={2} maxLength={2} value={beneficiaryCountry} onChange={event=>setBeneficiaryCountry(event.target.value.toUpperCase())}/></label>
 								<label className="account-label">Currency<input className="input mt-1" autoComplete="off" minLength={3} maxLength={3} value={beneficiaryCurrency} onChange={event=>setBeneficiaryCurrency(event.target.value.toUpperCase())}/></label>
-								<button className="btn mt-auto min-h-11" type="button" disabled={submitting||beneficiaryName.trim().length<2||beneficiaryBank.trim().length<2||beneficiaryAccountNumber.trim().length<6||!/^[A-Z]{2}$/.test(beneficiaryCountry)||!/^[A-Z]{3}$/.test(beneficiaryCurrency)} onClick={()=>void saveWithdrawalBeneficiary()}>{submitting?'Saving…':'Save beneficiary securely'}</button>
+								<label className="account-label">IBAN (where applicable)<input className="input mt-1" autoComplete="off" maxLength={34} value={beneficiaryIban} onChange={event=>setBeneficiaryIban(event.target.value.toUpperCase())}/></label>
+								<label className="account-label">SWIFT/BIC (where applicable)<input className="input mt-1" autoComplete="off" maxLength={11} value={beneficiarySwiftBic} onChange={event=>setBeneficiarySwiftBic(event.target.value.toUpperCase())}/></label>
+								<label className="account-label">Bank code (optional)<input className="input mt-1" maxLength={32} value={beneficiaryBankCode} onChange={event=>setBeneficiaryBankCode(event.target.value)}/></label>
+								<label className="account-label">Routing / sort code (optional)<input className="input mt-1" maxLength={32} value={beneficiaryRoutingCode} onChange={event=>setBeneficiaryRoutingCode(event.target.value)}/></label>
+								<label className="account-label">Branch (optional)<input className="input mt-1" maxLength={120} value={beneficiaryBranch} onChange={event=>setBeneficiaryBranch(event.target.value)}/></label>
+								<label className="account-label">Beneficiary address (optional)<input className="input mt-1" maxLength={300} value={beneficiaryAddress} onChange={event=>setBeneficiaryAddress(event.target.value)}/></label>
+								<label className="account-label">Nickname<input className="input mt-1" maxLength={80} value={beneficiaryNickname} onChange={event=>setBeneficiaryNickname(event.target.value)}/></label>
+								<label className="account-label">Description (optional)<input className="input mt-1" maxLength={120} value={beneficiaryDescription} onChange={event=>setBeneficiaryDescription(event.target.value)}/></label>
+								<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={beneficiaryPreferred} onChange={event=>setBeneficiaryPreferred(event.target.checked)}/>Preferred beneficiary</label>
+								<button className="btn mt-auto min-h-11" type="button" disabled={submitting||beneficiaryName.trim().length<2||beneficiaryBank.trim().length<2||(!beneficiaryAccountNumber.trim()&&!beneficiaryIban.trim())||!/^[A-Z]{2}$/.test(beneficiaryCountry)||!/^[A-Z]{3}$/.test(beneficiaryCurrency)} onClick={()=>void saveWithdrawalBeneficiary()}>{submitting?'Saving…':editingBeneficiaryId?'Update beneficiary':'Save beneficiary securely'}</button>
+								{editingBeneficiaryId&&<button className="button-secondary min-h-11" type="button" disabled={submitting} onClick={()=>{setEditingBeneficiaryId('');setBeneficiaryName('');setBeneficiaryBank('');setBeneficiaryAccountNumber('');setBeneficiaryIban('');}}>Cancel edit</button>}
 							</div>
-							<p className="mt-2 text-xs muted">Account details are encrypted at rest and shown as masked details after saving. No bank-directory or payment-provider service is contacted.</p>
+							<p className="mt-2 text-xs muted">Sensitive destination fields are encrypted at rest. IBAN is required only when you choose it as the destination identifier; SWIFT/BIC and routing codes remain optional unless your bank requires them. No bank-directory or payment-provider service is contacted.</p>
 						</details>
 					</div>}
 					{internalRealFunding&&<>
-						<label className="account-label">{translate('amount',{currency:'USD'})}<input className="input" type="number" min={type==='WITHDRAWAL'?MIN_REAL_WITHDRAWAL_USD:'0.01'} max={type==='WITHDRAWAL'?MAX_REAL_WITHDRAWAL_USD:100000000} step="0.01" inputMode="decimal" required value={amount} onChange={event=>setAmount(event.target.value)} placeholder="0.00"/></label>
-						{type==='DEPOSIT'&&<label className="account-label">Transaction reference or payment description <input className="input" maxLength={180} value={reference} onChange={event=>setReference(event.target.value)} placeholder="Optional reference or description"/></label>}
+						<label className="account-label">{translate('amount',{currency:'USD'})}<input className="input" type="number" min={type==='WITHDRAWAL'?MIN_REAL_WITHDRAWAL_USD:'0.01'} max={type==='WITHDRAWAL'?MAX_REAL_WITHDRAWAL_USD:100000000} step="0.01" inputMode="decimal" required value={amount} onChange={event=>setAmount(event.target.value)} placeholder="0.00"/>{type==='WITHDRAWAL'&&<small className="text-xs muted">Requests reserve eligible REAL ledger funds after approval. An administrator manually sends any bank payout and confirms it with an external reference before completing the internal ledger debit.</small>}</label>
+						{type==='DEPOSIT'&&<label className="account-label">Transaction reference or payment description <input className="input" maxLength={180} value={reference} onChange={event=>setReference(event.target.value)} placeholder="Optional reference or description"/><small className="text-xs muted">Submitting does not make a payment or change your balance; an internal ledger credit follows administrator review and approval.</small></label>}
 						{type==='DEPOSIT'?<>
 							{amount&&Number(amount)>0&&<div className="wallet-deposit-fee-preview" aria-live="polite"><span>Estimated credit after 10% fee</span><strong>{money(Math.max(0,Number(amount)-Math.round(Number(amount)*10)/100),'USD')}</strong><small>Gross request {money(Number(amount),'USD')} · fee {money(Math.round(Number(amount)*10)/100,'USD')} · final amounts are rounded to cents at approval.</small></div>}
 						</>:<>
@@ -472,7 +531,7 @@ export default function WalletExperience(){
 						<label className="account-label">{translate('note')}<textarea className="input min-h-20" maxLength={500} value={note} onChange={event=>setNote(event.target.value)}/></label>
 					</>}
 					{methodLoadError&&<p className="wallet-feedback is-error" role="status">{methodLoadError}</p>}
-					{confirming&&internalRealFunding&&<div className="account-confirm-panel" role="alert"><h3>{translate('confirmRequest',{type:type.toLowerCase()})}</h3><p>{money(Number(amount||0),'USD')} from the REAL account. {type==='WITHDRAWAL'?`Gross internal ledger withdrawal: ${money(withdrawalAmounts.grossCents/100,'USD')}. Estimated ledger debit: ${money(withdrawalAmounts.grossCents/100,'USD')}; the ${WITHDRAWAL_COMMISSION_PERCENT}% fee of ${money(withdrawalAmounts.feeCents/100,'USD')} is allocated internally only when an administrator completes the ledger posting. Requests are ${money(MIN_REAL_WITHDRAWAL_USD,'USD')}–${money(MAX_REAL_WITHDRAWAL_USD,'USD')} and must leave ${money(REQUIRED_REAL_WITHDRAWAL_RESERVE_USD,'USD')} available after other reservations. No external payout or settlement occurs.`:`If approved, the 10% fee is ${money(Math.round(Number(amount||0)*10)/100,'USD')} and the estimated net ledger credit is ${money(Math.max(0,Number(amount||0)-Math.round(Number(amount||0)*10)/100),'USD')}. This is an internal ledger request only; no external payment occurs.`} <Link className="text-link" href="/about-me">View withdrawal policy</Link></p>
+					{confirming&&internalRealFunding&&<div className="account-confirm-panel" role="alert"><h3>{translate('confirmRequest',{type:type.toLowerCase()})}</h3><p>{money(Number(amount||0),'USD')} from the REAL account. {type==='WITHDRAWAL'?`Gross internal ledger withdrawal: ${money(withdrawalAmounts.grossCents/100,'USD')}. Estimated ledger debit: ${money(withdrawalAmounts.grossCents/100,'USD')}; the ${WITHDRAWAL_COMMISSION_PERCENT}% fee of ${money(withdrawalAmounts.feeCents/100,'USD')} is allocated internally only when an administrator completes the ledger posting. Requests are ${money(MIN_REAL_WITHDRAWAL_USD,'USD')}–${money(MAX_REAL_WITHDRAWAL_USD,'USD')} and must leave ${money(REQUIRED_REAL_WITHDRAWAL_RESERVE_USD,'USD')} available after other reservations. Any external bank transfer is performed manually by an administrator and is not initiated by Aurevia.`:`If approved, the 10% fee is ${money(Math.round(Number(amount||0)*10)/100,'USD')} and the estimated net ledger credit is ${money(Math.max(0,Number(amount||0)-Math.round(Number(amount||0)*10)/100),'USD')}. This is an internal ledger request only; no external payment occurs.`} <Link className="text-link" href="/policies#section-7">View withdrawal policy</Link></p>
 						{type==='WITHDRAWAL'&&<div className="mt-3 grid max-w-xl gap-3"><label className="account-label">Current password<input className="input" type="password" autoComplete="current-password" maxLength={128} value={reauthPassword} onChange={event=>setReauthPassword(event.target.value)} required/></label></div>}
 						<div className="mt-3 flex flex-wrap gap-2"><button type="button" className="btn bg-gold text-black" disabled={submitting||(type==='WITHDRAWAL'&&!reauthPassword)} onClick={()=>void confirmSubmit()}>{submitting?translate('submitRequestStatus'):translate('confirmRequestButton')}</button><button type="button" className="btn bg-white/5" disabled={submitting} onClick={()=>setConfirming(false)}>{translate('cancelRequestButton')}</button></div></div>}
 					{!confirming&&<button className="btn w-full bg-gold text-black" type="submit" disabled={loading||!hasWalletData||!!methodLoadError||(type==='DEPOSIT'&&(!profile?.depositEnabled||!!profileLoadError))||(type==='WITHDRAWAL'&&(!beneficiaryId||!!beneficiaryError||realWithdrawalKycBlocked||realWithdrawalBlocked||!!profileLoadError||!profile?.withdrawalEnabled||profile.accountRestricted||availableBalance===null||availableBalance<=0))}>{type==='DEPOSIT'?'Submit internal deposit request':'Submit internal withdrawal request'}</button>}

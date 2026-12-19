@@ -1,7 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useState} from 'react';
-import {Activity,CheckCircle2,RefreshCw,ShieldCheck,WalletCards} from 'lucide-react';
+import {Activity,CheckCircle2,RefreshCw,WalletCards} from 'lucide-react';
 
 type WalletPayeeType='MERCHANT'|'BILLER';
 type WalletOperationType='TRANSFER'|'BILL_PAYMENT'|'MERCHANT_CHECKOUT'|'SUBSCRIPTION_PAYMENT'|'SCHEDULED_PAYMENT';
@@ -112,7 +112,6 @@ export default function AdminWalletOperationsPanel(){
 
 	return <main className="account-page admin-wallet-operations">
 		<header className="account-heading"><div><span className="account-kicker">ADMIN · INTERNAL LEDGER</span><h1>Wallet operations</h1><p>Manage internal payees, fee and limit policies, refunds, and ledger reconciliation. No financial provider or external payment rail is enabled.</p></div><button type="button" className="icon-action" aria-label="Refresh wallet operations" onClick={()=>void load()}><RefreshCw size={15}/></button></header>
-		<div className="account-callout mb-4"><ShieldCheck size={17}/> Internal balances only. REAL activity is not a bank deposit or live-money payment. DEMO and REAL ledgers are separate; Day2 is not accessible here.</div>
 		{error&&<div className="account-callout mb-3" role="alert">{error}</div>}
 		{message&&<div className="account-callout mb-3" role="status"><CheckCircle2 size={16}/>{message}</div>}
 		<div className="grid gap-5 lg:grid-cols-2">

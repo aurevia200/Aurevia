@@ -62,7 +62,7 @@ export async function waitForStartup(page:Page){
 
 export async function dismissInstallPrompt(page:Page){
 	const prompt=page.getByRole('dialog',{name:'Install Aurevia App'});
-	if(await prompt.isVisible())await prompt.getByRole('button',{name:'Not now'}).click();
+	await expect(prompt).toHaveCount(0);
 }
 
 export async function loginAs(page:Page,email:string,password:string,options:{acceptTerms?:boolean;secondFactorCode?:string}={}){
@@ -352,7 +352,7 @@ test.afterEach(async({page},testInfo)=>{
 		const accountDeletionDenied=title.includes('account deletion')
 			&&(['/api/currency-preference','/api/positions','/api/tax-services/access','/api/profile','/api/profile/avatar'].some(path=>url.endsWith(path))&&status===401
 				||url.endsWith('/api/dashboard/overview')&&status===403);
-		const notificationsUnauthorized=['watchlists persist','session replacement is explicit','Nova escalation reaches admin','tier requests require','account deletion']
+		const notificationsUnauthorized=['watchlists persist','session replacement is explicit','Aurevia AI support escalation reaches admin','tier requests require','account deletion']
 			.some(name=>title.includes(name))&&url.endsWith('/api/notifications?limit=8')&&status===401;
 		const fundingUnavailable=(title.includes('Account Funding')||title.includes('Wallet shows the internal funding workflow'))
 			&&(url.endsWith('/api/funding/options')||url.endsWith('/api/wallet'))&&status===503;
@@ -372,7 +372,7 @@ test.afterEach(async({page},testInfo)=>{
 			||totpSessionRevoked
 			||notificationsUnauthorized
 			||accountDeletionDenied
-			||title.includes('Nova escalation reaches admin')&&url.endsWith('/api/support')&&status===409
+			||title.includes('Aurevia AI support escalation reaches admin')&&url.endsWith('/api/support')&&status===409
 			||fundingUnavailable
 			||title.includes('completed personal details remain read-only during the 60-day lock window')
 				&&new URL(url).pathname==='/api/profile/avatar'&&status===409
@@ -398,7 +398,7 @@ test.afterEach(async({page},testInfo)=>{
 	const expectedLandingConsentDenials=testInfo.title.includes('homepage remains visible while signed-in users review required terms')
 		?capture.failedResponses.filter(response=>response.status===403&&consentBlockedPaths.has(new URL(response.url).pathname))
 		:[];
-	if(testInfo.title.includes('support fallback'))expectedClientErrors.push(...capture.failedResponses.filter(response=>response.url.endsWith('/api/support/nova')&&response.status===503));
+	if(testInfo.title.includes('support backend failures'))expectedClientErrors.push(...capture.failedResponses.filter(response=>response.url.endsWith('/api/support/assistant')&&response.status===503));
 	if(testInfo.title.includes('account deletion'))expectedClientErrors.push(...capture.failedResponses.filter(response=>(response.url.endsWith('/api/profile')&&response.status===403)||(response.url.endsWith('/api/dashboard/overview')&&[401,403].includes(response.status))));
 	if(testInfo.title.includes('account deletion'))expectedClientErrors.push(...capture.failedResponses.filter(response=>response.url.endsWith('/api/notifications?limit=100')&&response.status===401));
 	if(!marketProviderConfigured)expectedClientErrors.push(...capture.failedResponses.filter(response=>new URL(response.url).pathname=== '/api/orderbook'&&response.status===503));
