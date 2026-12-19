@@ -107,7 +107,7 @@ export default async function globalSetup(){
 				idempotencyKey:randomUUID(),
 				initiatedById:adminId,
 			});
-			await reviewBankOperation(tx,operation.id,reviewerId,'APPROVE');
+			await reviewBankOperation(tx,operation.id,adminId,'APPROVE');
 		},{isolationLevel:'Serializable'});
 		const currentTerms=await db.managedNotice.findFirst({
 			where:currentMandatoryTermsWhere(),

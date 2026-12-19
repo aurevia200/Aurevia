@@ -1,6 +1,7 @@
 import {AccountMode,GenderSelection,Prisma} from '@prisma/client';
 import {generateAureviaExchangeId} from '@/lib/aurevia-exchange-id';
 import {initializePaperAccount} from '@/lib/ledger';
+import {ensureBankAccount,ensureBankLedger} from '@/lib/platform-bank';
 import {getCurrentLegalDocuments,recordLegalAcceptances} from '@/lib/legal-acceptance';
 import {deliverPublishedNoticesToUser} from '@/lib/managed-notice-delivery';
 import type {LegalDocumentKey} from '@/lib/registration-legal';
@@ -117,5 +118,7 @@ export async function createImmediateRegistration(
 	});
 	await initializePaperAccount(tx,user.id,AccountMode.DEMO);
 	await initializePaperAccount(tx,user.id,AccountMode.REAL);
+	await ensureBankAccount(tx,user.id);
+	await ensureBankLedger(tx,user.id,'USD');
 	return user;
 }

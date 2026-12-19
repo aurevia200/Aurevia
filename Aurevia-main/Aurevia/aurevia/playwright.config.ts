@@ -43,10 +43,11 @@ process.env.DIRECT_URL=e2eDirectUrl;
 const appPort=Number(process.env.AUREVIA_E2E_APP_PORT||4310);
 const providerPort=Number(process.env.AUREVIA_E2E_PROVIDER_PORT||4311);
 const useDevelopmentE2eServer=process.env.AUREVIA_E2E_DEV_SERVER==='1';
+const usePrebuiltE2eServer=process.env.AUREVIA_E2E_PREBUILT_SERVER==='1';
 const baseURL=isolatedHttpOrigin('AUREVIA_E2E_APP_URL',`http://127.0.0.1:${appPort}`);
 const providerURL=isolatedHttpOrigin('AUREVIA_E2E_PROVIDER_URL',`http://127.0.0.1:${providerPort}`);
 if(baseURL===providerURL)throw new Error('Refusing to start Playwright: the app and mock provider must use separate loopback origins.');
-const testSecret=randomBytes(32).toString('hex');
+const testSecret=process.env.NEXTAUTH_SECRET||randomBytes(32).toString('hex');
 const isolatedStorageJwt=`header.${Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')}.signature`;
 const useTwelveDataMock=process.env.AUREVIA_E2E_TWELVE_DATA_MOCK==='1'&&Boolean(e2eDatabaseUrl);
 const twelveDataMockPreload=resolve(process.cwd(),'tests/e2e/mock-twelve-data.mjs');
@@ -103,10 +104,10 @@ export default defineConfig({
 			env:{...process.env,AUREVIA_E2E_PROVIDER_PORT:String(providerPort)},
 		},
 		{
-			command:useDevelopmentE2eServer?'npm run dev':'npm run build && npm start',
+			command:useDevelopmentE2eServer?'npm run dev':usePrebuiltE2eServer?'npm start':'npm run build && npm start',
 			url:`${baseURL}/api/health`,
 			reuseExistingServer:false,
-			timeout:600000,
+			timeout:120000,
 			env:{
 				...process.env,
 				AUREVIA_NEXT_DIST_DIR:'.next-e2e',

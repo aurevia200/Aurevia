@@ -98,7 +98,7 @@ export async function getMarketQuoteWithFallback(asset:LiveMarketAsset,providers
 	const externalMarketDataDisabled=process.env.AUREVIA_E2E_DISABLE_EXTERNAL_MARKET_DATA==='1';
 	const hasConfiguredProvider=Boolean(
 		providers.twelveDataApiKey||(providers.alpacaApiKey&&providers.alpacaApiSecret)||
-		providers.finnhubApiKey||providers.tiingoApiKey||providers.alphaVantageApiKey,
+		providers.finnhubApiKey||providers.tiingoApiKey||providers.alphaVantageApiKey||providers.massiveApiKey,
 	);
 	if(externalMarketDataDisabled){
 		throw new MarketDataError('External market data is disabled for this test environment.',503);

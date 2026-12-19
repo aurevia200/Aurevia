@@ -94,6 +94,25 @@ describe('market-data service provider boundaries',()=>{
 		expect(mocks.getQuote).not.toHaveBeenCalled();
 	});
 
+	it('uses a configured Massive quote for execution when it is the only paid provider',async()=>{
+		const massiveProviders={
+			...providers,
+			twelveDataApiKey:'',
+			finnhubApiKey:'',
+			tiingoApiKey:'',
+			alphaVantageApiKey:'',
+			massiveApiKey:'massive-test-key',
+		};
+		mocks.getQuote.mockResolvedValueOnce({
+			asset,price:200,bid:199.9,ask:200.1,change:1,changePercent:0.5,
+			updatedAt:new Date().toISOString(),source:'Massive',
+		});
+
+		await expect(getMarketQuoteWithFallback(asset,massiveProviders,{requireExecutable:true}))
+			.resolves.toMatchObject({source:'Massive',bid:199.9,ask:200.1,isStale:false});
+		expect(mocks.getQuote).toHaveBeenCalledWith(asset,expect.objectContaining({massiveApiKey:'massive-test-key'}),{requireExecutable:true});
+	});
+
 	it('does not manufacture quotes when configured and free providers return no data',async()=>{
 		mocks.getQuote.mockResolvedValue(null);
 		await expect(getMarketQuoteWithFallback(asset,providers)).rejects.toBeInstanceOf(MarketDataError);

@@ -39,6 +39,10 @@ describe('market-data provider selection and readiness',()=>{
 		const quote=await isolated.getConfiguredMarketQuote(getMarketAsset('BTC')!,{
 			twelveDataApiKey:'aurevia-e2e-only-not-a-real-key',
 			twelveDataBaseUrl:'https://api.twelvedata.com',
+			alpacaApiKey:'must-not-be-used',
+			alpacaApiSecret:'must-not-be-used',
+			tiingoApiKey:'must-not-be-used',
+			binanceApiKey:'must-not-be-used',
 			productionLicenseConfirmed:false,
 		});
 		expect(quote).toMatchObject({price:100,source:'Twelve Data',isStale:false});

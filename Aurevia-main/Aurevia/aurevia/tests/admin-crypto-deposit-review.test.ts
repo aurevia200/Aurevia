@@ -46,8 +46,8 @@ beforeEach(()=>{
 		transactionHash:'submitted-hash',submittedMemo:null,approvalInitiatedById:'admin-1',
 		creditedUsdAmount:new Prisma.Decimal('9.00'),feeUsdAmount:new Prisma.Decimal('1.00'),
 	};
-	mocks.requireFinancialReviewer.mockResolvedValue({id:'reviewer-1',role:'REVIEWER'});
-	mocks.assertActiveBankReviewer.mockResolvedValue(undefined);
+	mocks.requireAdmin.mockResolvedValue({id:'admin-1',role:'ADMIN'});
+	mocks.assertActiveBankAdmin.mockResolvedValue(undefined);
 	mocks.transaction.mockImplementation(async(callback:(transaction:unknown)=>Promise<unknown>)=>callback(tx));
 	mocks.ensureUserLedger.mockResolvedValue({id:'user-ledger',currency:'USD'});
 	mocks.ensureSystemAccount.mockResolvedValue({id:'system-ledger',currency:'USD'});
@@ -56,8 +56,8 @@ beforeEach(()=>{
 	mocks.createNotification.mockResolvedValue(undefined);
 });
 
-describe('independent crypto deposit credit',()=>{
-	it('posts only the amount staged by the primary ADMIN',async()=>{
+describe('single-administrator crypto deposit credit',()=>{
+	it('posts the manually approved amount directly to the internal ledger',async()=>{
 		const response=await PATCH(request({id:depositId,action:'APPROVE_CREDIT',note:'Verified against the approved internal credit'}));
 
 		expect(response.status).toBe(200);
@@ -67,20 +67,20 @@ describe('independent crypto deposit credit',()=>{
 			feeAmount:new Prisma.Decimal('1.00'),
 		}));
 		expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({
-			actorId:'reviewer-1',action:'CRYPTO_DEPOSIT_CREDITED',
+			actorId:'admin-1',action:'CRYPTO_DEPOSIT_CREDITED',
 		})}));
-		expect(current).toMatchObject({status:CryptoDepositStatus.CREDITED,approvalInitiatedById:'admin-1',creditedById:'reviewer-1'});
+		expect(current).toMatchObject({status:CryptoDepositStatus.CREDITED,approvalInitiatedById:'admin-1',creditedById:'admin-1'});
 	});
 
-	it('rejects a reviewer-supplied credit amount instead of allowing a staged value override',async()=>{
-		const response=await PATCH(request({id:depositId,action:'APPROVE_CREDIT',creditedUsdAmount:100000,note:'Reviewed'}));
-
-		expect(response.status).toBe(400);
+	it('does not credit a final crypto deposit twice',async()=>{
+		current.status=CryptoDepositStatus.CREDITED;
+		const response=await PATCH(request({id:depositId,action:'APPROVE_CREDIT',note:'Duplicate approval'}));
+		expect(response.status).toBe(409);
 		expect(mocks.postGrossCreditWithFee).not.toHaveBeenCalled();
 	});
 
-	it('rejects crypto credit confirmation by the staging administrator',async()=>{
-		mocks.requireFinancialReviewer.mockResolvedValue({id:'admin-1',role:'ADMIN'});
+	it('rejects crypto credit requests from users without administrator access',async()=>{
+		mocks.requireAdmin.mockRejectedValue(new Error('FORBIDDEN'));
 		const response=await PATCH(request({id:depositId,action:'APPROVE_CREDIT',note:'Review completed'}));
 
 		expect(response.status).toBe(403);

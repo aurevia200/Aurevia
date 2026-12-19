@@ -9,6 +9,8 @@ const blockedPrefixes=[
 	'NEXOTP_',
 	'AKEDLY_',
 	'PAYMENT_',
+	'ALPACA_',
+	'TIINGO_',
 	'TWELVE_DATA_',
 	'FINNHUB_',
 	'ALPHA_VANTAGE_',

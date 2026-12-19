@@ -4,7 +4,6 @@ import {z,ZodError} from 'zod';
 import {authFailureStatus,requireAdmin} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {createBankOperationRequest,getTreasuryAvailable} from '@/lib/platform-bank';
-import {getRealWithdrawableBalance} from '@/lib/real-withdrawals';
 import {SUPPORTED_CURRENCIES} from '@/lib/config/simulation';
 import {jsonSafe} from '@/lib/serializers';
 
@@ -88,7 +87,7 @@ export async function GET(request:Request){
 		const calculatedTreasury=funding.plus(adjustmentsIn).minus(adjustmentsOut).minus(walletCredits).plus(walletDebits);
 		const reconciliationDifference=treasuryAvailable.minus(calculatedTreasury);
 		const userIds=accounts.map(account=>account.userId);
-		const ledgerAccounts=userIds.length?await db.ledgerAccount.findMany({where:{userId:{in:userIds},code:{in:userIds.map(userId=>`USER:${userId}:${AccountMode.REAL}:USD`)},accountMode:AccountMode.REAL,currency:'USD'},select:{id:true,userId:true,startingBalance:true}}):[];
+		const ledgerAccounts=userIds.length?await db.ledgerAccount.findMany({where:{userId:{in:userIds},code:{in:userIds.map(userId=>`BANK:${userId}:${AccountMode.REAL}:USD`)},accountMode:AccountMode.REAL,currency:'USD'},select:{id:true,userId:true,startingBalance:true}}):[];
 		const ledgerAccountIds=ledgerAccounts.map(account=>account.id);
 		const entries=ledgerAccountIds.length
 			?await db.ledgerEntry.groupBy({by:['accountId','type'],where:{accountId:{in:ledgerAccountIds}},_sum:{amount:true}})
@@ -100,8 +99,7 @@ export async function GET(request:Request){
 			const credits=ledgerEntries.find(entry=>entry.type===EntryType.CREDIT)?._sum.amount??new Prisma.Decimal(0);
 			const debits=ledgerEntries.find(entry=>entry.type===EntryType.DEBIT)?._sum.amount??new Prisma.Decimal(0);
 			const ledgerBalance=(ledgerAccount?.startingBalance??new Prisma.Decimal(0)).plus(credits).minus(debits);
-			const available=await getRealWithdrawableBalance(db,account.userId,ledgerBalance);
-			return {...account,ledgerBalance,available,reserved:ledgerBalance.minus(available)};
+			return {...account,ledgerBalance,available:ledgerBalance,reserved:new Prisma.Decimal(0)};
 		}));
 		return NextResponse.json(jsonSafe({treasury:{currency:'USD',available:treasuryAvailable,allocatedFunds:walletCredits.minus(walletDebits),internalOnly:true,externalFundsVerified:false,reconciliation:{calculatedBalance:calculatedTreasury,difference:reconciliationDifference,balanced:reconciliationDifference.isZero()}},accounts:bankAccounts,pendingOperations,recentOperations,history:{page:parsedPage.data,pageSize:historyPageSize,pageCount:Math.max(1,Math.ceil(historyCount/historyPageSize)),totalCount:historyCount,status:parsedStatus.data}}),{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){

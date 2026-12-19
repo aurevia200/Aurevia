@@ -27,11 +27,27 @@ export function createBankAccountIdentifier(){
 }
 
 export async function ensureBankAccount(tx:TransactionClient,userId:string){
-	return tx.bankAccount.upsert({
-		where:{userId},
-		update:{},
-		create:{userId,accountIdentifier:createBankAccountIdentifier()},
+	await tx.bankAccount.createMany({
+		data:[{userId,accountIdentifier:createBankAccountIdentifier()}],
+		skipDuplicates:true,
 	});
+	return tx.bankAccount.findUniqueOrThrow({where:{userId}});
+}
+
+export async function ensureBankLedger(tx:TransactionClient,userId:string,currency='USD'){
+	const normalizedCurrency=currency.toUpperCase();
+	const code=`BANK:${userId}:${AccountMode.REAL}:${normalizedCurrency}`;
+	await tx.ledgerAccount.createMany({
+		data:[{
+			userId,
+			accountMode:AccountMode.REAL,
+			code,
+			name:`Aurevia Bank account ${userId} ${normalizedCurrency}`,
+			currency:normalizedCurrency,
+		}],
+		skipDuplicates:true,
+	});
+	return tx.ledgerAccount.findUniqueOrThrow({where:{code}});
 }
 
 export async function assertActiveBankAdmin(tx:TransactionClient,adminId:string){
@@ -156,11 +172,10 @@ export async function createBankOperationRequest(tx:TransactionClient,input:Crea
 }
 
 export async function reviewBankOperation(tx:TransactionClient,operationId:string,reviewerId:string,decision:'APPROVE'|'REJECT'){
-	await assertActiveBankReviewer(tx,reviewerId);
+	await assertActiveBankAdmin(tx,reviewerId);
 
 	const operation=await tx.bankOperation.findUnique({where:{id:operationId}});
 	if(!operation)throw new Error('BANK_OPERATION_NOT_FOUND');
-	if(operation.initiatedById===reviewerId)throw new Error('BANK_OPERATION_SELF_REVIEW_FORBIDDEN');
 	if(operation.status===BankOperationStatus.POSTED||operation.status===BankOperationStatus.REJECTED)return {operation,replayed:true};
 	if(operation.status!==BankOperationStatus.PENDING)throw new Error('BANK_OPERATION_NOT_PENDING');
 
@@ -261,11 +276,17 @@ export async function reviewBankOperation(tx:TransactionClient,operationId:strin
 
 export async function getCustomerBankBalances(tx:TransactionClient,userId:string,currency='USD'){
 	const bankAccount=await ensureBankAccount(tx,userId);
-	const ledgerAccount=await ensureUserLedger(tx,userId,AccountMode.REAL,currency);
-	const ledgerBalance=await balance(tx,ledgerAccount.id,currency);
-	const available=currency.toUpperCase()==='USD'
-		?await getRealWithdrawableBalance(tx,userId,ledgerBalance)
-		:ledgerBalance;
-	return {bankAccount,ledgerAccount,ledgerBalance,available,reserved:ledgerBalance.minus(available)};
+	const [ledgerAccount,walletAccount]=await Promise.all([
+		ensureBankLedger(tx,userId,currency),
+		ensureUserLedger(tx,userId,AccountMode.REAL,currency),
+	]);
+	const [ledgerBalance,walletBalance]=await Promise.all([
+		balance(tx,ledgerAccount.id,currency),
+		balance(tx,walletAccount.id,currency),
+	]);
+	const walletAvailable=currency.toUpperCase()==='USD'
+		?await getRealWithdrawableBalance(tx,userId,walletBalance)
+		:walletBalance;
+	return {bankAccount,ledgerAccount,ledgerBalance,available:ledgerBalance,reserved:new Prisma.Decimal(0),walletAccount,walletBalance,walletAvailable};
 }
 

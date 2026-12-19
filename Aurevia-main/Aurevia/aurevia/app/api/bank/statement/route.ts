@@ -2,7 +2,7 @@ import {AccountMode,UserStatus} from '@prisma/client';
 import {NextResponse} from 'next/server';
 import {requireUser} from '@/lib/auth';
 import {db} from '@/lib/db';
-import {ensureUserLedger} from '@/lib/ledger';
+import {ensureBankLedger} from '@/lib/platform-bank';
 
 function csvCell(value:string){
 	const safe=/^[=+\-@]/.test(value)?`'${value}`:value;
@@ -14,8 +14,8 @@ export async function GET(){
 		const user=await requireUser();
 		const profile=await db.user.findUnique({where:{id:user.id},select:{accountMode:true,status:true,role:true}});
 		if(!profile||profile.status!==UserStatus.ACTIVE||profile.role!=='USER')return NextResponse.json({error:'This account is unavailable.'},{status:403});
-		if(profile.accountMode!==AccountMode.REAL)return NextResponse.json({error:'Aurevia Bank is available in REAL mode only.'},{status:403});
-		const account=await ensureUserLedger(db,user.id,AccountMode.REAL,'USD');
+		if(profile.accountMode!==AccountMode.REAL)return NextResponse.json({error:'Aurevia Bank is available in REMOTE mode only.'},{status:403});
+		const account=await ensureBankLedger(db,user.id,'USD');
 		const transactions=await db.ledgerTransaction.findMany({
 			where:{accountMode:AccountMode.REAL,entries:{some:{accountId:account.id}}},
 			orderBy:[{createdAt:'desc'},{id:'desc'}],
@@ -37,7 +37,7 @@ export async function GET(){
 		}
 		return new NextResponse(`${rows.join('\r\n')}\r\n`,{headers:{
 			'Content-Type':'text/csv; charset=utf-8',
-			'Content-Disposition':'attachment; filename="aurevia-real-account-statement.csv"',
+			'Content-Disposition':'attachment; filename="aurevia-remote-bank-statement.csv"',
 			'Cache-Control':'private, no-store',
 		}});
 	}catch(error){

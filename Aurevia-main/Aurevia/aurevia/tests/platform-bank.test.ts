@@ -1,6 +1,6 @@
 import {BankOperationDirection,BankOperationStatus,BankOperationType,EntryType,Prisma,UserStatus} from '@prisma/client';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {assertBankAccountActive,createBankOperationRequest,getTreasuryAvailable,reviewBankOperation} from '@/lib/platform-bank';
+import {assertBankAccountActive,createBankOperationRequest,ensureBankAccount,ensureBankLedger,getTreasuryAvailable,reviewBankOperation} from '@/lib/platform-bank';
 
 describe('internal platform bank ledger controls',()=>{
 	beforeEach(()=>vi.stubEnv('ADMIN_EMAIL','admin@example.test'));
@@ -12,6 +12,38 @@ describe('internal platform bank ledger controls',()=>{
 		} as unknown as Prisma.TransactionClient;
 		await expect(assertBankAccountActive(tx,'user-1')).rejects.toThrow('BANK_ACCOUNT_FROZEN');
 		await expect(assertBankAccountActive(tx,'user-1')).rejects.toThrow('BANK_ACCOUNT_CLOSED');
+	});
+	it('creates each customer bank account once during concurrent first access',async()=>{
+		const createMany=vi.fn().mockResolvedValue({count:1});
+		const findUniqueOrThrow=vi.fn().mockResolvedValue({id:'bank-account',userId:'user-1'});
+		const tx={bankAccount:{createMany,findUniqueOrThrow}} as unknown as Prisma.TransactionClient;
+
+		await expect(ensureBankAccount(tx,'user-1')).resolves.toEqual({id:'bank-account',userId:'user-1'});
+
+		expect(createMany).toHaveBeenCalledWith({
+			data:[{userId:'user-1',accountIdentifier:expect.stringMatching(/^AVR-[A-F0-9]{20}$/)}],
+			skipDuplicates:true,
+		});
+		expect(findUniqueOrThrow).toHaveBeenCalledWith({where:{userId:'user-1'}});
+	});
+	it('creates a separate zero-opening REAL bank ledger for each customer',async()=>{
+		const createMany=vi.fn().mockResolvedValue({count:1});
+		const findUniqueOrThrow=vi.fn().mockResolvedValue({id:'bank-ledger'});
+		const tx={ledgerAccount:{createMany,findUniqueOrThrow}} as unknown as Prisma.TransactionClient;
+
+		await expect(ensureBankLedger(tx,'user-1','usd')).resolves.toEqual({id:'bank-ledger'});
+
+		expect(createMany).toHaveBeenCalledWith({
+			data:[{
+				userId:'user-1',
+				accountMode:'REAL',
+				code:'BANK:user-1:REAL:USD',
+				name:'Aurevia Bank account user-1 USD',
+				currency:'USD',
+			}],
+			skipDuplicates:true,
+		});
+		expect(findUniqueOrThrow).toHaveBeenCalledWith({where:{code:'BANK:user-1:REAL:USD'}});
 	});
 	it('calculates treasury funds using debit-normal accounting',async()=>{
 		const tx={
@@ -28,7 +60,7 @@ describe('internal platform bank ledger controls',()=>{
 		await expect(getTreasuryAvailable(tx,'USD')).resolves.toEqual(new Prisma.Decimal('85.00'));
 	});
 
-	it('rejects approval by the administrator who initiated the operation',async()=>{
+	it('allows the single authorized administrator to review and post an internal operation they initiated',async()=>{
 		const operation={
 			id:'operation-1',
 			status:BankOperationStatus.PENDING,
@@ -44,43 +76,25 @@ describe('internal platform bank ledger controls',()=>{
 		};
 		const tx={
 			user:{findUnique:vi.fn().mockResolvedValue({id:'admin-1',email:'admin@example.test',role:'ADMIN',status:UserStatus.ACTIVE}),count:vi.fn().mockResolvedValue(1)},
-			bankOperation:{findUnique:vi.fn().mockResolvedValue(operation)},
-			ledgerTransaction:{create:vi.fn()},
-		} as unknown as Prisma.TransactionClient;
-
-		await expect(reviewBankOperation(tx,'operation-1','admin-1','APPROVE')).rejects.toThrow('BANK_OPERATION_SELF_REVIEW_FORBIDDEN');
-		expect(tx.ledgerTransaction.create).not.toHaveBeenCalled();
-	});
-
-	it('allows a separate active reviewer to approve and post the staged operation',async()=>{
-		const operation={
-			id:'operation-1',
-			status:BankOperationStatus.PENDING,
-			initiatedById:'admin-1',
-			type:BankOperationType.TREASURY_FUNDING,
-			direction:null,
-			currency:'USD',
-			amount:new Prisma.Decimal('20.00'),
-			sourceClassification:'AUTHORIZED_CAPITAL',
-			reason:'Authorized internal capital entry',
-			reference:'BANK:operation-1',
-			userId:null,
-		};
-		const tx={
-			user:{findUnique:vi.fn().mockResolvedValue({id:'reviewer-1',email:'reviewer@example.test',role:'REVIEWER',status:UserStatus.ACTIVE})},
 			bankOperation:{findUnique:vi.fn().mockResolvedValue(operation),update:vi.fn().mockResolvedValue({...operation,status:BankOperationStatus.POSTED})},
 			ledgerTransaction:{create:vi.fn().mockResolvedValue({id:'ledger-transaction-1'})},
-			ledgerEntry:{groupBy:vi.fn().mockResolvedValue([])},
-			ledgerAccount:{
-				upsert:vi.fn().mockResolvedValue({id:'system-account'}),
-				findUniqueOrThrow:vi.fn().mockResolvedValue({startingBalance:new Prisma.Decimal('0.00'),currency:'USD'}),
-			},
+			ledgerAccount:{upsert:vi.fn().mockResolvedValue({id:'system-account'})},
 			auditLog:{create:vi.fn().mockResolvedValue({})},
 		} as unknown as Prisma.TransactionClient;
 
-		await expect(reviewBankOperation(tx,'operation-1','reviewer-1','APPROVE')).resolves.toMatchObject({operation:{status:BankOperationStatus.POSTED},replayed:false});
+		await expect(reviewBankOperation(tx,'operation-1','admin-1','APPROVE')).resolves.toMatchObject({operation:{status:BankOperationStatus.POSTED},replayed:false});
 		expect(tx.ledgerTransaction.create).toHaveBeenCalledOnce();
-		expect(tx.bankOperation.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({reviewedById:'reviewer-1'})}));
+	});
+
+	it('rejects a secondary REVIEWER account from posting internal operations',async()=>{
+		const tx={
+			user:{findUnique:vi.fn().mockResolvedValue({id:'reviewer-1',email:'reviewer@example.test',role:'REVIEWER',status:UserStatus.ACTIVE})},
+			bankOperation:{findUnique:vi.fn()},
+			ledgerTransaction:{create:vi.fn()},
+		} as unknown as Prisma.TransactionClient;
+
+		await expect(reviewBankOperation(tx,'operation-1','reviewer-1','APPROVE')).rejects.toThrow('ADMIN_ACCOUNT_REQUIRED');
+		expect(tx.ledgerTransaction.create).not.toHaveBeenCalled();
 	});
 
 	it('prevents a reviewer from approving their own staged operation',async()=>{
@@ -91,19 +105,19 @@ describe('internal platform bank ledger controls',()=>{
 			ledgerTransaction:{create:vi.fn()},
 		} as unknown as Prisma.TransactionClient;
 
-		await expect(reviewBankOperation(tx,'operation-1','reviewer-1','APPROVE')).rejects.toThrow('BANK_OPERATION_SELF_REVIEW_FORBIDDEN');
+		await expect(reviewBankOperation(tx,'operation-1','reviewer-1','APPROVE')).rejects.toThrow('ADMIN_ACCOUNT_REQUIRED');
 		expect(tx.ledgerTransaction.create).not.toHaveBeenCalled();
 	});
 
 	it('treats a repeated operation approval as an idempotent replay',async()=>{
 		const operation={id:'operation-1',status:BankOperationStatus.POSTED,initiatedById:'admin-1'};
 		const tx={
-			user:{findUnique:vi.fn().mockResolvedValue({role:'REVIEWER',status:UserStatus.ACTIVE})},
+			user:{findUnique:vi.fn().mockResolvedValue({id:'admin-1',email:'admin@example.test',role:'ADMIN',status:UserStatus.ACTIVE}),count:vi.fn().mockResolvedValue(1)},
 			bankOperation:{findUnique:vi.fn().mockResolvedValue(operation)},
 			ledgerTransaction:{create:vi.fn()},
 		} as unknown as Prisma.TransactionClient;
 
-		await expect(reviewBankOperation(tx,'operation-1','reviewer-1','APPROVE')).resolves.toMatchObject({operation,replayed:true});
+		await expect(reviewBankOperation(tx,'operation-1','admin-1','APPROVE')).resolves.toMatchObject({operation,replayed:true});
 		expect(tx.ledgerTransaction.create).not.toHaveBeenCalled();
 	});
 

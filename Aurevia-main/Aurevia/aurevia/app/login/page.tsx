@@ -94,7 +94,7 @@ export default function Login(){
 	},[callbackUrl,callbackUrlReady,redirectPending,router,session?.user?.id,session?.user?.role,status,translate]);
 
 	async function submit(event:FormEvent<HTMLFormElement>){
-		event.preventDefault();if(submissionInProgress.current)return;submissionInProgress.current=true;setBusy(true);setError('');setLoginSuccess(false);
+		event.preventDefault();if(status==='loading'||submissionInProgress.current)return;submissionInProgress.current=true;setBusy(true);setError('');setLoginSuccess(false);
 		try{
 			const result=await signIn('credentials',{username:identifier,email:identifier,password,redirect:false});
 			if(result?.ok){
@@ -154,7 +154,7 @@ export default function Login(){
 				}}/><span>Remember my email on this device</span></label><Link className="auth-link" href="/forgot-password">{translate('forgotPassword')}</Link></div>
 				{storageNotice&&<p className="text-sm text-amber-300" role="status">{storageNotice}</p>}
 				{error&&<StatusNotice tone={error==='Sign-in details are incorrect.'?'declined':'neutral'} title={error==='Sign-in details are incorrect.'?'Sign-in details not accepted':'Sign-in could not be completed'} description={error} role="alert"/>}
-				<button type="submit" disabled={busy} className="auth-submit flex w-full items-center justify-center gap-2" aria-busy={busy}>{busy?<><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/>{loginSuccess?'Opening account…':translate('loading')}</> : translate('signIn')}</button>
+				<button type="submit" disabled={busy||status==='loading'} className="auth-submit flex w-full items-center justify-center gap-2" aria-busy={busy||status==='loading'}>{status==='loading'?'Checking session…':busy?<><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/>{loginSuccess?'Opening account…':translate('loading')}</> : translate('signIn')}</button>
 			</form>
 			<p className="auth-footer">{translate('newToAurevia')} <Link className="auth-link" href="/register">{translate('createAccount')}</Link></p>
 			<div className="auth-assurance"><ShieldCheck size={17} className="gold" aria-hidden="true"/><span><b>{translate('protectedSession')}</b><small>Your secure sign-in is restored across browser restarts and renewed while you use Aurevia. Sign out to revoke this device’s session. Your password is never displayed in the app.</small></span></div>

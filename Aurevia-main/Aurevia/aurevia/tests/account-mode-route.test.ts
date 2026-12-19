@@ -59,4 +59,29 @@ describe('account mode changes',()=>{
 		expect(mocks.initializePaperAccount).toHaveBeenCalledWith(expect.anything(),'user-1','DEMO');
 		expect(mocks.userUpdate).toHaveBeenCalledWith(expect.objectContaining({data:{accountMode:'DEMO'}}));
 	});
+
+	it('retries a transient serialization conflict without duplicating the mode change',async()=>{
+		mocks.transaction
+			.mockRejectedValueOnce({code:'P2034'})
+			.mockImplementationOnce(async(callback:(tx:unknown)=>Promise<unknown>)=>callback({
+				user:{findUniqueOrThrow:mocks.findUniqueOrThrow,update:mocks.userUpdate},
+				auditLog:{create:mocks.auditLogCreate},
+			}));
+
+		const response=await PATCH(request('REAL'));
+
+		expect(response.status).toBe(200);
+		expect(mocks.transaction).toHaveBeenCalledTimes(2);
+		expect(mocks.userUpdate).toHaveBeenCalledTimes(1);
+		expect(mocks.auditLogCreate).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns a conflict after bounded serialization retries are exhausted',async()=>{
+		mocks.transaction.mockRejectedValue({code:'P2034'});
+
+		const response=await PATCH(request('REAL'));
+
+		expect(response.status).toBe(409);
+		expect(mocks.transaction).toHaveBeenCalledTimes(3);
+	});
 });

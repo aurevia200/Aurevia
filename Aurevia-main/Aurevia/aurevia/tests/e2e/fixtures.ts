@@ -1,6 +1,6 @@
 import {expect,test as base,Page} from '@playwright/test';
 import {PrismaClient} from '@prisma/client';
-import {randomInt} from 'node:crypto';
+import {createHash,randomInt} from 'node:crypto';
 import {fallbackRoutes} from './theme-route-inventory';
 
 type RuntimeCapture={consoleErrors:string[];consoleErrorOrigins:string[];pageErrors:string[];failedRequests:string[];cancelledRequests:string[];pendingRequests:string[];failedResponses:Array<{url:string;status:number}>};
@@ -67,9 +67,46 @@ export async function dismissInstallPrompt(page:Page){
 
 export async function loginAs(page:Page,email:string,password:string,options:{acceptTerms?:boolean;secondFactorCode?:string}={}){
 	const loginIp=isolatedLoginIp();
-	const addIsolatedLoginIp=(route:import('@playwright/test').Route)=>route.continue({headers:{...route.request().headers(),'x-forwarded-for':loginIp}});
+	const credentialRequestSummaries:string[]=[];
+	const addIsolatedLoginIp=(route:import('@playwright/test').Route)=>{
+		const postData=route.request().postData()||'';
+		const csrfTokens=new URLSearchParams(postData).getAll('csrfToken');
+		const cookieHeader=route.request().headers().cookie||'';
+		const csrfCookie=cookieHeader.match(/(?:__Host-|__Secure-)?next-auth\.csrf-token=([^;]+)/)?.[1];
+		const [cookieToken,cookieHash]=csrfCookie?decodeURIComponent(csrfCookie).split('|'): [];
+		const expectedHash=cookieToken&&process.env.NEXTAUTH_SECRET?createHash('sha256').update(`${cookieToken}${process.env.NEXTAUTH_SECRET}`).digest('hex'):null;
+		credentialRequestSummaries.push(`Credential callback ${credentialRequestSummaries.length+1} includes ${csrfTokens.length} CSRF form values; all match cookie token: ${Boolean(csrfTokens.length&&csrfTokens.every(token=>token===cookieToken))}; CSRF cookie present: ${Boolean(csrfCookie)}; cookie hash valid for E2E secret: ${Boolean(cookieHash&&expectedHash===cookieHash)}.`);
+		return route.continue({headers:{...route.request().headers(),'x-forwarded-for':loginIp}});
+	};
+	const credentialResponses:string[]=[];
+	let sessionResponse='';
+	const captureCredentialResponse=async(response:import('@playwright/test').Response)=>{
+		if(!response.url().includes('/api/auth/callback/credentials'))return;
+		let error=new URL(response.url()).searchParams.get('error');
+		let resultPath='';
+		let resultFlags='';
+		if(!error){
+			try{
+				const body=await response.json() as {url?:unknown;error?:unknown};
+				if(typeof body.error==='string')error=body.error;
+				else if(typeof body.url==='string'){
+					const resultUrl=new URL(body.url);
+					error=resultUrl.searchParams.get('error');
+					resultPath=resultUrl.pathname;
+					resultFlags=['csrf','error'].filter(key=>resultUrl.searchParams.has(key)).join(', ');
+				}
+			}catch{}
+		}
+		const responseHeaders=await response.allHeaders();
+		const cookieNames=(responseHeaders['set-cookie']||'')
+			.split(/,(?=\s*[^;,=]+=)/)
+			.map(cookie=>cookie.split(';',1)[0].split('=',1)[0].trim())
+			.filter(name=>name.includes('auth'));
+		credentialResponses.push(`Credential callback ${credentialResponses.length+1} returned HTTP ${response.status()}${error?` (${error})`:''}${resultPath?` to ${resultPath}`:''}${resultFlags?`; redirect flags: ${resultFlags}`:''}${cookieNames.length?`; set cookies: ${cookieNames.join(', ')}`:''}.`);
+	};
 	const administrator=[process.env.AUREVIA_E2E_ADMIN_EMAIL,process.env.AUREVIA_E2E_REVIEWER_EMAIL]
 		.some(knownEmail=>knownEmail?.toLowerCase()===email.toLowerCase());
+	page.on('response',captureCredentialResponse);
 	await page.route(credentialCallback,addIsolatedLoginIp);
 	try{
 		await page.goto(administrator?'/admin/login':'/login');
@@ -87,23 +124,65 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 			await page.keyboard.press('Space');
 			await expect(replaceSession).toBeChecked();
 		}
+		await expect(loginCard.locator('button[type="submit"]')).toBeEnabled();
 		await passwordInput.press('Enter');
 		try{
-			await expect.poll(()=>{
-				const pathname=new URL(page.url()).pathname;
-				return administrator?pathname==='/admin'||pathname.startsWith('/admin/')&&!pathname.startsWith('/admin/login'):pathname.startsWith('/dashboard');
-			},{timeout:30000}).toBe(true);
-		}catch(error){
+			await expect.poll(async()=>{
+				const response=await page.request.get('/api/auth/session');
+				if(!response.ok()){
+					sessionResponse=`Session endpoint returned HTTP ${response.status()}.`;
+					return null;
+				}
+				const session=await response.json();
+				const sessionEmail=typeof session.user?.email==='string'?session.user.email.toLowerCase():null;
+				sessionResponse=`Session endpoint returned HTTP ${response.status()}${sessionEmail?` for ${sessionEmail}`:' without an authenticated user'}.`;
+				return sessionEmail;
+			},{timeout:30000}).toBe(email.toLowerCase());
+		}catch{
 			const signInError=await page.locator(administrator?'.admin-login-card [role="alert"]':'.auth-signin-card [role="alert"]').textContent().catch(()=>null);
-			throw new Error(`${error instanceof Error?error.message:String(error)}${signInError?` Sign-in response: ${signInError}`:''}`);
+			const browserSessionResponse=await page.evaluate(async()=>{
+				const response=await fetch('/api/auth/session',{cache:'no-store'});
+				const session=await response.json() as {user?:{email?:unknown}};
+				return `Browser session endpoint returned HTTP ${response.status}${typeof session.user?.email==='string'?` for ${session.user.email.toLowerCase()}`:' without an authenticated user'}.`;
+			}).catch(()=> 'Browser session endpoint could not be inspected.');
+			const browserCookieNames=(await page.context().cookies(appOrigin))
+				.filter(cookie=>cookie.name.includes('auth'))
+				.map(cookie=>cookie.name);
+			let storedSessionSummary='';
+			if(e2eDb){
+				try{
+					const account=await e2eDb.user.findFirst({where:{email:{equals:email,mode:'insensitive'}},select:{id:true,status:true,role:true}});
+					const sessions=account?await e2eDb.securitySession.findMany({
+						where:{userId:account.id},
+						select:{revokedAt:true,expiresAt:true},
+						orderBy:{createdAt:'desc'},
+						take:5,
+					}):[];
+					const activeCount=sessions.filter(session=>!session.revokedAt&&session.expiresAt.getTime()>Date.now()).length;
+					const loginAudits=account?await e2eDb.auditLog.findMany({
+						where:{entity:'LOGIN',entityId:{in:[account.id,createHash('sha256').update(email.toLowerCase()).digest('hex')]}},
+						select:{action:true,metadata:true},
+						orderBy:{createdAt:'desc'},
+						take:3,
+					}):[];
+					const auditSummary=loginAudits.map(audit=>{
+						const metadata=audit.metadata&&typeof audit.metadata==='object'&&!Array.isArray(audit.metadata)?audit.metadata:{};
+						const reason='reason' in metadata&&typeof metadata.reason==='string'?metadata.reason:'';
+						return `${audit.action}${reason?`(${reason})`:''}`;
+					}).join(', ');
+					const [connections]=await e2eDb.$queryRaw<Array<{total:number;active:number;max:number}>>`
+						SELECT count(*)::int AS total,
+							count(*) FILTER (WHERE state='active')::int AS active,
+							current_setting('max_connections')::int AS max
+						FROM pg_stat_activity WHERE datname=current_database()
+					`;
+					storedSessionSummary=`Account found: ${Boolean(account)}${account?` (${account.role}/${account.status})`:''}. Stored security sessions: ${sessions.length} recent, ${activeCount} active among those. Database connections: ${connections.total} total, ${connections.active} active of ${connections.max}.${auditSummary?` Recent login audits: ${auditSummary}.`:''}`;
+				}catch{
+					storedSessionSummary='Stored security sessions could not be inspected.';
+				}
+			}
+			throw new Error(`An authenticated session was not established for ${email}.${signInError?` Sign-in response: ${signInError}`:''}${credentialRequestSummaries.length?` ${credentialRequestSummaries.join(' ')}`:''}${credentialResponses.length?` ${credentialResponses.join(' ')}`:''}${sessionResponse?` ${sessionResponse}`:''} ${browserSessionResponse} Browser auth cookies: ${browserCookieNames.join(', ')||'none'}.${storedSessionSummary?` ${storedSessionSummary}`:''}`);
 		}
-		await page.waitForLoadState('load');
-		await expect.poll(async()=>{
-			const response=await page.request.get('/api/auth/session');
-			if(!response.ok())return null;
-			const session=await response.json();
-			return typeof session.user?.email==='string'?session.user.email.toLowerCase():null;
-		}).toBe(email.toLowerCase());
 		if(options.acceptTerms!==false){
 			const consent=await page.request.get('/api/policy-consent');
 			if(!consent.ok())throw new Error(`Unable to load current terms acceptance status: ${consent.status()}`);
@@ -115,9 +194,15 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 				await dialog.getByRole('button',{name:'Accept & Continue'}).click();
 				await expect(dialog).toBeHidden();
 			}
+			const pathname=new URL(page.url()).pathname;
+			const atExpectedLandingPage=administrator
+				?(pathname==='/admin'||pathname.startsWith('/admin/')&&!pathname.startsWith('/admin/login'))
+				:pathname.startsWith('/dashboard');
+			if(!atExpectedLandingPage)await page.goto(administrator?'/admin':'/dashboard');
 		}
 	}finally{
 		await page.unroute(credentialCallback,addIsolatedLoginIp);
+		page.off('response',captureCredentialResponse);
 	}
 }
 
@@ -134,6 +219,12 @@ export async function logout(page:Page){
 	await expect(button).toBeVisible();
 	await button.click();
 	await page.waitForURL(/\/login(?:\?.*)?$/);
+	await expect.poll(async()=>{
+		const response=await page.request.get('/api/auth/session');
+		if(!response.ok())return null;
+		const session=await response.json();
+		return typeof session.user?.email==='string'?session.user.email:null;
+	}).toBeNull();
 }
 
 export async function expectNoHorizontalOverflow(page:Page){

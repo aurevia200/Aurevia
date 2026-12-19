@@ -1,13 +1,12 @@
 import {AccountMode,CryptoDepositStatus,FundingStatus,FundingType,Prisma} from '@prisma/client';
 import {NextResponse} from 'next/server';
-import {requireFinancialReviewer} from '@/lib/auth';
+import {requireAdmin} from '@/lib/auth';
 import {db} from '@/lib/db';
 import {jsonSafe} from '@/lib/serializers';
 
 export async function GET(){
 	try{
-		const reviewer=await requireFinancialReviewer();
-		if(reviewer.role!=='REVIEWER')return NextResponse.json({error:'Reviewer access is required.'},{status:403});
+		await requireAdmin();
 		const [deposits,withdrawalApprovals,withdrawalCompletions,bankOperations,cryptoDeposits]=await Promise.all([
 			db.fundingRequest.findMany({
 				where:{type:FundingType.DEPOSIT,accountMode:AccountMode.REAL,status:{in:[FundingStatus.PENDING,FundingStatus.PENDING_REVIEW]},approvalInitiatedById:{not:null}},

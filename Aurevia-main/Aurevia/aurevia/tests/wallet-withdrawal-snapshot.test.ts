@@ -47,6 +47,7 @@ type TransactionMock={
 	$queryRaw:ReturnType<typeof vi.fn>;
 	user:MockModel;
 	fundingRequest:MockModel;
+	withdrawalDestination:MockModel;
 	securitySession:MockModel;
 	auditLog:MockModel;
 };
@@ -57,7 +58,7 @@ function request(idempotencyKey=key){
 	return new Request('https://aurevia.test/api/wallet',{
 		method:'POST',
 		headers:{'content-type':'application/json','Idempotency-Key':idempotencyKey},
-		body:JSON.stringify({type:FundingType.WITHDRAWAL,amount:30000,currency:'USD'}),
+		body:JSON.stringify({type:FundingType.WITHDRAWAL,amount:30000,currency:'USD',withdrawalDestinationId:'destination-1'}),
 	});
 }
 
@@ -92,9 +93,15 @@ beforeEach(()=>{
 			aggregate:vi.fn().mockResolvedValue({_sum:{amount:new Prisma.Decimal(0)}}),
 			create:vi.fn(async({data}:{data:Record<string,unknown>})=>{
 				storedRequest={id:'withdrawal-1',...data,status:FundingStatus.PENDING_REVIEW,createdAt:new Date(),updatedAt:new Date()};
-				return storedRequest;
+				const response={...storedRequest};
+				delete response.withdrawalDestinationSnapshot;
+				return response;
 			}),
 		},
+		withdrawalDestination:{findFirst:vi.fn().mockResolvedValue({
+			id:'destination-1',type:'BANK_TRANSFER',nickname:'E2E Recipient',countryCode:'US',network:null,asset:null,
+			maskedLabel:'Example Bank · ••••7890',ciphertext:'encrypted-details',iv:'encrypted-iv',authTag:'encrypted-tag',
+		})},
 		securitySession:{updateMany:vi.fn().mockResolvedValue({count:1})},
 		auditLog:{create:vi.fn().mockResolvedValue({})},
 	};
@@ -124,7 +131,21 @@ describe('internal wallet funding requests',()=>{
 		expect(mocks.transaction).not.toHaveBeenCalled();
 	});
 
-	it('creates a ledger-only withdrawal request without an external destination',async()=>{
+	it('rejects a reused deposit reference while retaining idempotent request replay',async()=>{
+		tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{id:'deposit-prior'}]);
+		const response=await POST(new Request('https://aurevia.test/api/wallet',{
+			method:'POST',
+			headers:{'content-type':'application/json','Idempotency-Key':'new-deposit-reference-key'},
+			body:JSON.stringify({type:FundingType.DEPOSIT,amount:100,currency:'USD',reference:'  Bank-Reference-123  '}),
+		}));
+
+		expect(response.status).toBe(409);
+		expect((await response.json()).error).toContain('already been submitted');
+		expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+		expect(tx.fundingRequest.create).not.toHaveBeenCalled();
+	});
+
+	it('creates a ledger-only withdrawal request with an owner-scoped encrypted beneficiary snapshot',async()=>{
 		const response=await POST(request());
 		const body=await response.json();
 		expect(response.status).toBe(201);
@@ -134,13 +155,17 @@ describe('internal wallet funding requests',()=>{
 			paymentMethodId:null,
 			transactionReference:null,
 			network:null,
-			withdrawalDestinationId:null,
+			withdrawalDestinationId:'destination-1',
+			withdrawalDestinationSnapshot:{create:{
+				type:'BANK_TRANSFER',nickname:'E2E Recipient',countryCode:'US',
+				maskedLabel:'Example Bank · ••••7890',ciphertext:'encrypted-details',
+			}},
 		});
 		expect(JSON.stringify(body)).not.toMatch(/bank|crypto|bitcoin/i);
 	});
 
 	it('returns an idempotent replay without creating another request',async()=>{
-		const existing={id:'withdrawal-1',userId:'user-1',accountMode:AccountMode.REAL,type:FundingType.WITHDRAWAL,amount:new Prisma.Decimal(30000),currency:'USD',paymentMethodId:null,transactionReference:null,referenceInfo:null,senderInfo:null,destinationInfo:null,network:null,note:null,withdrawalDestinationId:null,receiptKey:null};
+		const existing={id:'withdrawal-1',userId:'user-1',accountMode:AccountMode.REAL,type:FundingType.WITHDRAWAL,amount:new Prisma.Decimal(30000),currency:'USD',paymentMethodId:null,transactionReference:null,referenceInfo:null,senderInfo:null,destinationInfo:null,network:null,note:null,withdrawalDestinationId:'destination-1',receiptKey:null};
 		tx.fundingRequest.findUnique.mockResolvedValue(existing);
 		const response=await POST(request());
 		expect(response.status).toBe(200);

@@ -10,6 +10,17 @@ import {rateLimit} from '@/lib/rate-limit';
 
 const schema=z.object({password:z.string().min(1).max(128),confirmation:z.literal('DELETE')});
 
+async function deactivateAccount(userId:string,email:string){
+	for(let attempt=0;attempt<3;attempt++){
+		try{
+			return await db.$transaction(tx=>deleteAccountData(tx,{userId,actorId:null,confirmationEmail:email,reason:'Account closure requested by the authenticated user.',idempotencyKey:randomUUID()}),{isolationLevel:'Serializable',maxWait:5_000,timeout:20_000});
+		}catch(error){
+			if(!(error&&typeof error==='object'&&'code'in error&&String(error.code)==='P2034')||attempt===2)throw error;
+		}
+	}
+	throw new Error('ACCOUNT_DEACTIVATION_RETRIES_EXHAUSTED');
+}
+
 export async function POST(request:Request){
 	try{
 		const user=await requireUser();
@@ -18,7 +29,7 @@ export async function POST(request:Request){
 		const current=await db.user.findUnique({where:{id:user.id},select:{email:true,passwordHash:true,status:true}});
 		if(!current||current.status!=='ACTIVE')return NextResponse.json({error:'This account is not active.'},{status:409});
 		if(!await bcrypt.compare(input.password,current.passwordHash))return NextResponse.json({error:'Password confirmation failed.'},{status:403});
-		const deletion=await db.$transaction(tx=>deleteAccountData(tx,{userId:user.id,actorId:null,confirmationEmail:current.email,reason:'Account closure requested by the authenticated user.',idempotencyKey:randomUUID()}),{isolationLevel:'Serializable',maxWait:5_000,timeout:20_000});
+		const deletion=await deactivateAccount(user.id,current.email);
 		const cleanupResult=deletion.avatar?await deletePrivateObject(deletion.avatar.area,deletion.avatar.ownerId,deletion.avatar.key):true;
 		return NextResponse.json({ok:true,retainedAccountRecord:true,fileCleanupPending:!cleanupResult});
 	}catch(error){

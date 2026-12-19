@@ -63,6 +63,7 @@ const moreMenuGroups=[
  ]},
 ];
 const realOnlyNavigationPaths=new Set(['/investments','/wallet?action=DEPOSIT','/wallet?action=WITHDRAWAL','/wallet/transactions','/wallet/convert','/bank','/kyc','/cards','/tax-services']);
+const customerAccountMode=(mode:'DEMO'|'REAL')=>mode==='REAL'?'REMOTE':'DEMO';
 
 export default function Nav(){
  const {data,status,update}=useSession(); const pathname=usePathname(); const router=useRouter(); const {translate}=useLocale(); const [open,setOpen]=useState(false); const [modeError,setModeError]=useState(''); const [modeBusy,setModeBusy]=useState(false); const [loggingOut,setLoggingOut]=useState(false); const [taxServicesAvailable,setTaxServicesAvailable]=useState(false); const [marketSearch,setMarketSearch]=useState(''); const [marketSearchOpen,setMarketSearchOpen]=useState(false); const [currentHash,setCurrentHash]=useState(''); const userNavRef=useRef<HTMLElement>(null); const userMenuButtonRef=useRef<HTMLButtonElement>(null); const userBottomMenuButtonRef=useRef<HTMLButtonElement>(null);
@@ -246,7 +247,7 @@ export default function Nav(){
    <Link href="/" className="brand dashboard-home-logo" onClick={close} title="Aurevia Exchange home" aria-label="Aurevia Exchange home"><Image className="brand-logo-image" src="/aurevia-logo.png" alt="Aurevia" width={36} height={36}/></Link>
    <div className="user-mode-control" role="group" aria-label={translate('accountMode')}>
     <button type="button" className="user-mode-demo" aria-pressed={data.user.accountMode==='DEMO'} disabled={modeBusy||loggingOut||data.user.accountMode==='DEMO'} onClick={()=>void changeMode('DEMO')}>S2 · DEMO</button>
-    <button type="button" className="user-mode-real" aria-pressed={data.user.accountMode==='REAL'} disabled={modeBusy||loggingOut||data.user.accountMode==='REAL'} onClick={()=>void changeMode('REAL')}>Real</button>
+    <button type="button" className="user-mode-real" aria-pressed={data.user.accountMode==='REAL'} disabled={modeBusy||loggingOut||data.user.accountMode==='REAL'} onClick={()=>void changeMode('REAL')}>REMOTE</button>
    </div>
   <div className="user-topbar-actions">
    <div className="user-market-search-shell">
@@ -308,7 +309,7 @@ export default function Nav(){
        <Link href="/register" className="nav-cta" onClick={close}>{translate('createAccount')}</Link>
       </div>
      </section>}
-    {status==='authenticated'&&data?.user&&<div className="nav-account-snapshot"><ProfileAvatar className="nav-account-monogram" size={36} alt="Your profile picture"/><span className="nav-account-copy"><small>ACCOUNT SPACE</small><b>{data.user.name||data.user.email}</b><AccountTierBadge tier={tierLabel}/><em>{data.user.accountMode} ACCOUNT</em></span></div>}
+    {status==='authenticated'&&data?.user&&<div className="nav-account-snapshot"><ProfileAvatar className="nav-account-monogram" size={36} alt="Your profile picture"/><span className="nav-account-copy"><small>ACCOUNT SPACE</small><b>{data.user.name||data.user.email}</b><AccountTierBadge tier={tierLabel}/><em>{customerAccountMode(data.user.accountMode)} ACCOUNT</em></span></div>}
      <section className="nav-menu-group" aria-labelledby="nav-overview-heading">
       <h2 className="nav-menu-section" id="nav-overview-heading">OVERVIEW</h2>
       <Link href="/" onClick={close} aria-current={pathname==='/'?'page':undefined}>{translate('home')}</Link>
@@ -374,11 +375,11 @@ export default function Nav(){
             onClick={()=>void changeMode('REAL')}
           >
             <span className="mode-toggle-dot" aria-hidden="true"/>
-            {translate('real')}
+            REMOTE
           </button>
           <span className="mode-toggle-slider" aria-hidden="true"/>
         </div>
-        <p className="mode-toggle-hint">{data.user.accountMode==='DEMO'?'S2 · DEMO practice account':'REAL account space'}</p>
+        <p className="mode-toggle-hint">{data.user.accountMode==='DEMO'?'S2 · DEMO practice account':'REMOTE account space'}</p>
       </div>
       {modeError&&<span className="text-xs text-loss" role="alert">{modeError}</span>}
       <button type="button" className="nav-logout" disabled={loggingOut} aria-busy={loggingOut} onClick={()=>void logout()}><LogOut size={16} aria-hidden="true"/>{loggingOut?translate('signingOut'):translate('logout')}</button>

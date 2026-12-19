@@ -18,9 +18,15 @@ const mocks=vi.hoisted(()=>({
 	notificationDeliveryCreateMany:vi.fn(),
 	kycCreate:vi.fn(),
 	initializePaperAccount:vi.fn(),
+	ensureBankAccount:vi.fn(),
+	ensureBankLedger:vi.fn(),
 }));
 
 vi.mock('@/lib/ledger',()=>({initializePaperAccount:mocks.initializePaperAccount}));
+vi.mock('@/lib/platform-bank',()=>({
+	ensureBankAccount:mocks.ensureBankAccount,
+	ensureBankLedger:mocks.ensureBankLedger,
+}));
 
 import {createImmediateRegistration} from '@/lib/registration-attempt';
 
@@ -51,6 +57,8 @@ describe('immediate registration account creation',()=>{
 		mocks.notificationDeliveryCreateMany.mockResolvedValue({count:2});
 		mocks.kycCreate.mockResolvedValue({});
 		mocks.initializePaperAccount.mockResolvedValue(undefined);
+		mocks.ensureBankAccount.mockResolvedValue({id:'bank-account',status:'ACTIVE'});
+		mocks.ensureBankLedger.mockResolvedValue({id:'bank-ledger'});
 	});
 
 	it('creates active accounts without signup email or phone verification',async()=>{
@@ -114,6 +122,8 @@ describe('immediate registration account creation',()=>{
 			expect.objectContaining({userId:'new-user',documentKey:'PLATFORM_USAGE_POLICY',acceptedAt:termsAcceptedAt}),
 		]),skipDuplicates:true}));
 		expect(mocks.initializePaperAccount).toHaveBeenCalledTimes(2);
+		expect(mocks.ensureBankAccount).toHaveBeenCalledWith(expect.anything(),'new-user');
+		expect(mocks.ensureBankLedger).toHaveBeenCalledWith(expect.anything(),'new-user','USD');
 	});
 
 	it('records the currently published mandatory terms version for new accounts',async()=>{

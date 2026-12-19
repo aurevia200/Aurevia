@@ -72,4 +72,27 @@ describe('administrator bank operation history',()=>{
 		expect(response.status).toBe(400);
 		expect(mocks.bankOperationFindMany).not.toHaveBeenCalled();
 	});
+
+	it('reports bank-ledger balances instead of the customer wallet ledger',async()=>{
+		mocks.accountFindMany.mockResolvedValue([{
+			id:'bank-account',userId:'user-1',accountIdentifier:'AVR-0123456789ABCDEF0123',status:'ACTIVE',
+			user:{id:'user-1',name:'Customer',email:'customer@example.test',status:'ACTIVE'},
+		}]);
+		mocks.ledgerAccountFindMany.mockResolvedValue([{
+			id:'bank-ledger',userId:'user-1',startingBalance:new Prisma.Decimal('0.00'),
+		}]);
+		mocks.ledgerEntryGroupBy.mockResolvedValue([{
+			accountId:'bank-ledger',type:EntryType.CREDIT,_sum:{amount:new Prisma.Decimal('12.50')},
+		}]);
+
+		const response=await GET(new Request('https://aurevia.test/api/admin/bank'));
+		const body=await response.json();
+
+		expect(response.status).toBe(200);
+		expect(body.accounts[0]).toMatchObject({ledgerBalance:'12.5',available:'12.5',reserved:'0'});
+		expect(mocks.ledgerAccountFindMany).toHaveBeenCalledWith(expect.objectContaining({
+			where:expect.objectContaining({code:{in:['BANK:user-1:REAL:USD']}}),
+		}));
+		expect(mocks.getRealWithdrawableBalance).not.toHaveBeenCalled();
+	});
 });

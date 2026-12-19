@@ -9,6 +9,7 @@ const mocks=vi.hoisted(()=>({
 	transactionFindMany:vi.fn(),
 	ledgerEntryGroupBy:vi.fn(),
 	ensureUserLedger:vi.fn(),
+	ensureBankLedger:vi.fn(),
 	balance:vi.fn(),
 }));
 
@@ -20,6 +21,7 @@ vi.mock('@/lib/db',()=>({db:{
 	ledgerEntry:{groupBy:mocks.ledgerEntryGroupBy},
 }}));
 vi.mock('@/lib/ledger',()=>({ensureUserLedger:mocks.ensureUserLedger,balance:mocks.balance}));
+vi.mock('@/lib/platform-bank',()=>({ensureBankLedger:mocks.ensureBankLedger}));
 
 import {GET} from '@/app/api/bank/transactions/route';
 
@@ -33,7 +35,7 @@ beforeEach(()=>{
 	vi.clearAllMocks();
 	mocks.requireUser.mockResolvedValue({id:'user-1'});
 	mocks.userFindUnique.mockResolvedValue({accountMode:AccountMode.REAL,status:UserStatus.ACTIVE,role:'USER'});
-	mocks.ensureUserLedger.mockResolvedValue({id:'user-real-usd'});
+	mocks.ensureBankLedger.mockResolvedValue({id:'bank-real-usd'});
 	mocks.ledgerAccountFindUniqueOrThrow.mockResolvedValue({startingBalance:new Prisma.Decimal(0),currency:'USD'});
 	mocks.transactionCount.mockResolvedValue(2);
 	mocks.transactionFindMany.mockResolvedValue([
@@ -68,7 +70,7 @@ describe('customer REAL bank transaction history',()=>{
 		expect(query.skip).toBe(0);
 		expect(query.take).toBe(20);
 		expect(query.where.AND).toEqual(expect.arrayContaining([
-			expect.objectContaining({entries:{some:{accountId:'user-real-usd',type:EntryType.CREDIT}}}),
+			expect.objectContaining({entries:{some:{accountId:'bank-real-usd',type:EntryType.CREDIT}}}),
 			expect.objectContaining({createdAt:{gte:new Date('2026-03-01T00:00:00.000Z'),lte:new Date('2026-03-02T23:59:59.999Z')}}),
 		]));
 	});

@@ -1,13 +1,13 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 
 const mocks=vi.hoisted(()=>({
-	requireFinancialReviewer:vi.fn(),
+	requireAdmin:vi.fn(),
 	fundingFindMany:vi.fn(),
 	bankOperationFindMany:vi.fn(),
 	cryptoDepositFindMany:vi.fn(),
 }));
 
-vi.mock('@/lib/auth',()=>({requireFinancialReviewer:mocks.requireFinancialReviewer}));
+vi.mock('@/lib/auth',()=>({requireAdmin:mocks.requireAdmin}));
 vi.mock('@/lib/db',()=>({db:{
 	fundingRequest:{findMany:mocks.fundingFindMany},
 	bankOperation:{findMany:mocks.bankOperationFindMany},
@@ -18,14 +18,14 @@ import {GET} from '@/app/api/admin/reviews/financial/route';
 
 beforeEach(()=>{
 	vi.clearAllMocks();
-	mocks.requireFinancialReviewer.mockResolvedValue({id:'reviewer-1',role:'REVIEWER'});
+	mocks.requireAdmin.mockResolvedValue({id:'admin-1',role:'ADMIN'});
 	mocks.fundingFindMany.mockResolvedValue([]);
 	mocks.bankOperationFindMany.mockResolvedValue([]);
 	mocks.cryptoDepositFindMany.mockResolvedValue([]);
 });
 
-describe('restricted financial review queue',()=>{
-	it('returns only staged finance queues to a REVIEWER',async()=>{
+describe('administrator financial action queue',()=>{
+	it('returns only staged finance queues to the authorized administrator',async()=>{
 		const response=await GET();
 		const body=await response.json();
 
@@ -42,8 +42,8 @@ describe('restricted financial review queue',()=>{
 		expect(mocks.cryptoDepositFindMany).toHaveBeenCalledOnce();
 	});
 
-	it('denies the primary ADMIN and does not query staged financial records',async()=>{
-		mocks.requireFinancialReviewer.mockResolvedValue({id:'admin-1',role:'ADMIN'});
+	it('denies non-administrator accounts without querying staged financial records',async()=>{
+		mocks.requireAdmin.mockRejectedValue(new Error('FORBIDDEN'));
 
 		const response=await GET();
 

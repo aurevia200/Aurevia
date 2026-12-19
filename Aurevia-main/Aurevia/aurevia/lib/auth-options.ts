@@ -323,12 +323,14 @@ export const authOptions:NextAuthOptions={
       return {id:authenticatedUser.id,email:authenticatedUser.email,name:authenticatedUser.name,role:authenticatedUser.role,accountMode:authenticatedUser.accountMode,sessionId,rememberDevice};
       }catch(error){
         const code=error&&typeof error==='object'&&'code' in error?String(error.code):'';
+        const category=authFailureCategory(error);
         console.error('[auth] Credential authorization failed.',{
           referenceId,
-          category:authFailureCategory(error),
+          category,
           errorName:error instanceof Error?error.name:'UnknownError',
           ...(/^[A-Z0-9_]{2,32}$/.test(code)?{errorCode:code}:{}),
         });
+        await writeLoginAudit('FAILED',undefined,undefined,`AUTH_SERVICE_FAILURE:${category}${/^[A-Z0-9_]{2,32}$/.test(code)?`:${code}`:''}`);
         throw new Error(`AUTHENTICATION_SERVICE_UNAVAILABLE:${referenceId}`);
       }
     }
@@ -340,6 +342,20 @@ export const authOptions:NextAuthOptions={
       const sessionMaxAgeSeconds=getAuthSessionMaxAge(token.rememberDevice===true);
       const startedAt=performance.now();
       const metrics:AuthDatabaseMetrics={waitMs:0,queryCount:0,queries:[]};
+      const recordInitialSessionValidationFailure=async(reason:string)=>{
+        if(!user?.id)return;
+        try{
+          await db.auditLog.create({data:{
+            actorId:user.id,
+            action:'LOGIN_SESSION_VALIDATION_FAILED',
+            entity:'LOGIN',
+            entityId:user.id,
+            metadata:{status:'FAILED',authMethod:'credentials',reason},
+          }});
+        }catch(error){
+          console.warn('Unable to persist failed session validation audit.',{errorCode:safeAuditError(error)});
+        }
+      };
       try{
         if(trigger==='update'&&typeof token.sessionId==='string'){
           const currentHash=hashSessionId(token.sessionId);
@@ -397,7 +413,10 @@ export const authOptions:NextAuthOptions={
             }
           }
         }
-        if(!current||current.status!=='ACTIVE'||!activeSession){token.id='';token.name=null;token.email=null;token.role=undefined;token.accountMode=undefined;token.sessionId=undefined;token.authValidatedAt=undefined;}
+        if(!current||current.status!=='ACTIVE'||!activeSession){
+          if(user?.id)await recordInitialSessionValidationFailure(!current?'SESSION_USER_NOT_FOUND':current.status!=='ACTIVE'?'ACCOUNT_INACTIVE':'SECURITY_SESSION_NOT_ACTIVE');
+          token.id='';token.name=null;token.email=null;token.role=undefined;token.accountMode=undefined;token.sessionId=undefined;token.authValidatedAt=undefined;
+        }
         else{
           if(Date.now()-activeSession.lastActivityAt.getTime()>5*60_000){
             const renewedAt=new Date();
@@ -436,6 +455,7 @@ export const authOptions:NextAuthOptions={
           errorName:error instanceof Error?error.name:'UnknownError',
           ...(/^[A-Z0-9_]{2,32}$/.test(code)?{errorCode:code}:{}),
         });
+        if(user?.id&&!databaseGrace)await recordInitialSessionValidationFailure(`SESSION_VALIDATION_FAILURE:${authFailureCategory(error)}${/^[A-Z0-9_]{2,32}$/.test(code)?`:${code}`:''}`);
         if(databaseGrace)return token;
         token.id='';
         token.name=null;

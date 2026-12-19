@@ -149,14 +149,14 @@ export default function AdminBankPage(){
 
 			<section className="mt-4 grid gap-4 xl:grid-cols-2">
 				<form className="card grid gap-3 p-5 sm:grid-cols-2" onSubmit={event=>void submitOperation(event)}>
-					<div className="sm:col-span-2"><h2 className="text-lg font-semibold">Request a treasury or REAL wallet operation</h2><p className="mt-1 text-sm muted">The primary ADMIN initiates the request. A separate financial REVIEWER must confirm it before any ledger posting.</p></div>
+					<div className="sm:col-span-2"><h2 className="text-lg font-semibold">Request a treasury or REAL wallet operation</h2><p className="mt-1 text-sm muted">The authorized ADMIN submits and reviews internal operations. Every posting is recorded in the ledger and audit trail.</p></div>
 					<label className="account-label">Operation<select className="input mt-1" value={form.type} onChange={event=>updateForm('type',event.target.value as OperationForm['type'])}><option value="TREASURY_FUNDING">Treasury funding entry</option><option value="TREASURY_ADJUSTMENT">Treasury adjustment</option><option value="WALLET_CREDIT">Customer REAL wallet credit</option><option value="WALLET_DEBIT">Customer REAL wallet debit</option></select></label>
 					{form.type==='TREASURY_ADJUSTMENT'&&<label className="account-label">Adjustment direction<select className="input mt-1" value={form.direction} onChange={event=>updateForm('direction',event.target.value)}><option value="INCREASE">Increase treasury</option><option value="DECREASE">Decrease treasury</option></select></label>}
 					{walletOperation&&<label className="account-label">Customer REAL account<select className="input mt-1" required value={form.userId} onChange={event=>updateForm('userId',event.target.value)}><option value="">Select customer</option>{data?.accounts.filter(account=>account.user?.status==='ACTIVE').map(account=><option key={account.userId} value={account.userId}>{account.user?.name||account.user?.email} · {account.accountIdentifier}</option>)}</select></label>}
 					<label className="account-label">Amount (USD)<input className="input mt-1" required type="number" min="0.01" step="0.01" value={form.amount} onChange={event=>updateForm('amount',event.target.value)}/></label>
 					<label className="account-label">Source / category<input className="input mt-1" required minLength={2} maxLength={64} value={form.sourceClassification} onChange={event=>updateForm('sourceClassification',event.target.value)}/></label>
 					<label className="account-label sm:col-span-2">Reason<textarea className="input mt-1 min-h-20" required minLength={3} maxLength={300} value={form.reason} onChange={event=>updateForm('reason',event.target.value)}/></label>
-					<button className="btn min-h-11 bg-gold text-black sm:col-span-2" type="submit" disabled={busy||loading||walletOperation&&!form.userId}>{busy?'Submitting…':'Submit for independent review'}</button>
+					<button className="btn min-h-11 bg-gold text-black sm:col-span-2" type="submit" disabled={busy||loading||walletOperation&&!form.userId}>{busy?'Submitting…':'Submit operation request'}</button>
 					<p className="sm:col-span-2 text-xs muted">Treasury entries are internal accounting records only. They are not external-funds evidence and do not initiate a bank transfer.</p>
 				</form>
 
@@ -176,7 +176,7 @@ export default function AdminBankPage(){
 			</section>
 
 			<section className="card mt-5 p-5">
-				<div><span className="account-kicker">INDEPENDENT REVIEW</span><h2 className="mt-1 text-lg font-semibold">Awaiting financial reviewer</h2></div>
+				<div><span className="account-kicker">ADMIN REVIEW</span><h2 className="mt-1 text-lg font-semibold">Awaiting administrator action</h2></div>
 				{data?.pendingOperations.length?<ul className="mt-4 divide-y divide-white/10">{data.pendingOperations.map(operation=><li key={operation.id} className="flex flex-wrap items-center justify-between gap-4 py-4"><div className="min-w-60 flex-1"><b>{readable(operation.type)} · {money(operation.amount)}</b><p className="mt-1 text-xs muted">{operation.user?.email||'Treasury'} · {operation.sourceClassification} · {operation.reason}</p><p className="mt-1 font-mono text-xs muted">{operation.reference} · submitted by {operation.initiatedBy?.name||operation.initiatedBy?.email||'Primary ADMIN'}</p></div><span className="bank-status bank-status--pending">Pending review</span></li>)}</ul>:<p className="mt-4 text-sm muted">No operations are awaiting review.</p>}
 			</section>
 

@@ -150,7 +150,7 @@ function isolatedMockHistory(asset:LiveMarketAsset,from:string,to:string,interva
 
 // Adapter order is the failover priority; each successful response remains a single-provider dataset.
 function adapters(keys:MarketProviderKeys):Adapter[]{
-	return [
+	const configured:Adapter[]=[
 		...(keys.massiveApiKey?[{
 			id:'massive' as const,name:'Massive',key:keys.massiveApiKey,baseUrl:keys.massiveApiBaseUrl,
 			categories:['INDEX','STOCK','FOREX','CRYPTO'] as const,
@@ -237,6 +237,7 @@ function adapters(keys:MarketProviderKeys):Adapter[]{
 	function provider(){
 		return new TwelveDataMarketProvider({apiKey:keys.twelveDataApiKey,baseUrl:keys.twelveDataBaseUrl});
 	}
+	return isolatedTwelveDataMock?configured.filter(adapter=>adapter.id==='twelveData'):configured;
 }
 
 function recordFailure(adapter:Adapter,error:unknown,responseTimeMs:number){

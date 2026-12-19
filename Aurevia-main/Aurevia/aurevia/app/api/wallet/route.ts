@@ -21,8 +21,13 @@ const schema=z.object({
 	type:z.nativeEnum(FundingType),
 	amount:z.number().positive().max(100000000),
 	currency:z.string().trim().max(8).optional(),
+	reference:z.string().trim().max(180).optional(),
+	withdrawalDestinationId:z.string().trim().min(1).max(64).optional(),
 	note:z.string().trim().max(500).optional(),
-}).strict();
+}).strict().superRefine((value,context)=>{
+	if(value.type===FundingType.DEPOSIT&&value.withdrawalDestinationId)context.addIssue({code:z.ZodIssueCode.custom,path:['withdrawalDestinationId'],message:'A withdrawal beneficiary cannot be used for a deposit.'});
+	if(value.type===FundingType.WITHDRAWAL&&value.reference)context.addIssue({code:z.ZodIssueCode.custom,path:['reference'],message:'Use a saved beneficiary for withdrawals.'});
+});
 
 const reservingStatuses=[FundingStatus.PENDING,FundingStatus.PENDING_REVIEW,FundingStatus.APPROVED,FundingStatus.PROCESSING];
 
@@ -187,8 +192,26 @@ export async function POST(req:Request){
 			if(activeUser.accountMode!==currentUser.accountMode)throw new Error('ACCOUNT_MODE_CHANGED');
 			const duplicate=await tx.fundingRequest.findUnique({where:{idempotencyKey}});
 			if(duplicate){
-				if(duplicate.userId!==user.id||duplicate.accountMode!==currentUser.accountMode||duplicate.type!==parsed.type||!duplicate.amount.equals(amount)||duplicate.currency!==currency||duplicate.paymentMethodId!==null||duplicate.transactionReference!==null||(duplicate.referenceInfo??null)!==null||(duplicate.senderInfo??null)!==null||(duplicate.destinationInfo??null)!==null||(duplicate.network??null)!==null||(duplicate.note??null)!==(parsed.note||null)||duplicate.withdrawalDestinationId!==null)throw new Error('IDEMPOTENCY_KEY_REUSED');
+				if(duplicate.userId!==user.id||duplicate.accountMode!==currentUser.accountMode||duplicate.type!==parsed.type||!duplicate.amount.equals(amount)||duplicate.currency!==currency||duplicate.paymentMethodId!==null||(duplicate.transactionReference??null)!==(parsed.type===FundingType.DEPOSIT?parsed.reference||null:null)||(duplicate.referenceInfo??null)!==null||(duplicate.senderInfo??null)!==null||(duplicate.destinationInfo??null)!==null||(duplicate.network??null)!==null||(duplicate.note??null)!==(parsed.note||null)||(duplicate.withdrawalDestinationId??null)!==(parsed.withdrawalDestinationId??null))throw new Error('IDEMPOTENCY_KEY_REUSED');
 				return {request:duplicate,replay:true};
+			}
+			if(parsed.type===FundingType.DEPOSIT&&parsed.reference){
+				await tx.$queryRaw`
+					SELECT pg_advisory_xact_lock(
+						hashtext('aurevia:funding-reference:' || lower(btrim(${parsed.reference})))
+					)
+				`;
+				const [referenceInUse]=await tx.$queryRaw<Array<{id:string}>>`
+					SELECT "id"
+					FROM "FundingRequest"
+					WHERE "accountMode" = 'REAL'
+						AND "type" = 'DEPOSIT'
+						AND "currency" = 'USD'
+						AND "transactionReference" IS NOT NULL
+						AND lower(btrim("transactionReference")) = lower(btrim(${parsed.reference}))
+					LIMIT 1
+				`;
+				if(referenceInUse)throw new Error('DEPOSIT_REFERENCE_ALREADY_USED');
 			}
 			if(parsed.type===FundingType.WITHDRAWAL){
 				const freshAuthentication=await tx.securitySession.updateMany({
@@ -197,6 +220,10 @@ export async function POST(req:Request){
 				});
 				if(freshAuthentication.count!==1)throw new Error('FRESH_AUTH_REQUIRED');
 			}
+			const withdrawalDestination=parsed.type===FundingType.WITHDRAWAL
+				?(parsed.withdrawalDestinationId?await tx.withdrawalDestination.findFirst({where:{id:parsed.withdrawalDestinationId,userId:user.id,accountMode:AccountMode.REAL,type:'BANK_TRANSFER'},select:{id:true,type:true,nickname:true,countryCode:true,network:true,asset:true,maskedLabel:true,ciphertext:true,iv:true,authTag:true}}):null)
+				:null;
+			if(parsed.type===FundingType.WITHDRAWAL&&!withdrawalDestination)throw new Error(parsed.withdrawalDestinationId?'WITHDRAWAL_BENEFICIARY_NOT_FOUND':'WITHDRAWAL_BENEFICIARY_REQUIRED');
 			const fundingUser=await tx.user.findUniqueOrThrow({where:{id:user.id},select:{kycStatus:true,depositEnabled:true,withdrawalEnabled:true,accountRestricted:true,bankAccount:{select:{status:true}}}});
 			if(currentUser.accountMode===AccountMode.REAL)await assertBankAccountActive(tx,user.id);
 			if(parsed.type==='DEPOSIT'&&!fundingUser.depositEnabled)throw new Error('DEPOSITS_DISABLED');
@@ -227,13 +254,18 @@ export async function POST(req:Request){
 				accountMode:currentUser.accountMode,
 				paymentMethodId:null,
 				idempotencyKey,
-				transactionReference:null,
+				transactionReference:parsed.type===FundingType.DEPOSIT?(parsed.reference||null):null,
 				referenceInfo:null,
 				senderInfo:null,
 				destinationInfo:null,
 				beneficiaryInfo:null,
 				network:null,
-				withdrawalDestinationId:null,
+				withdrawalDestinationId:withdrawalDestination?.id??null,
+				...(withdrawalDestination?{withdrawalDestinationSnapshot:{create:{
+					type:withdrawalDestination.type,nickname:withdrawalDestination.nickname,countryCode:withdrawalDestination.countryCode,
+					network:withdrawalDestination.network,asset:withdrawalDestination.asset,maskedLabel:withdrawalDestination.maskedLabel,
+					ciphertext:withdrawalDestination.ciphertext,iv:withdrawalDestination.iv,authTag:withdrawalDestination.authTag,
+				}}}:{}),
 				note:parsed.note||null,
 				receiptKey:null,
 			}});
@@ -260,7 +292,7 @@ export async function POST(req:Request){
 		if(error instanceof Error&&error.message==='RATE_LIMITED')return NextResponse.json({error:'Too many funding requests. Try again later.'},{status:429});
 		if(error instanceof Error&&error.message==='FRESH_AUTH_REQUIRED')return NextResponse.json({error:'Verify your current password and authenticator code before requesting a withdrawal.',code:'REAUTH_REQUIRED'},{status:428});
 		if(error&&typeof error==='object'&&'code'in error&&String(error.code)==='P2034')return NextResponse.json({error:'The account changed while submitting this request. Refresh and try again.'},{status:409});
-		const known=['IDEMPOTENCY_KEY_REUSED','INSUFFICIENT_AVAILABLE_BALANCE','DEPOSITS_DISABLED','WITHDRAWAL_DISABLED','ACCOUNT_RESTRICTED','BANK_ACCOUNT_FROZEN','REAL_KYC_REQUIRED','INVALID_AMOUNT','FIRST_TRADE_REQUIRED','WITHDRAWAL_BELOW_MINIMUM','WITHDRAWAL_ABOVE_MAXIMUM','WITHDRAWAL_RESERVE_REQUIRED','WITHDRAWAL_AMOUNT_BELOW_COMMISSION_MINIMUM'];
+		const known=['IDEMPOTENCY_KEY_REUSED','DEPOSIT_REFERENCE_ALREADY_USED','INSUFFICIENT_AVAILABLE_BALANCE','DEPOSITS_DISABLED','WITHDRAWAL_DISABLED','ACCOUNT_RESTRICTED','BANK_ACCOUNT_FROZEN','REAL_KYC_REQUIRED','INVALID_AMOUNT','FIRST_TRADE_REQUIRED','WITHDRAWAL_BELOW_MINIMUM','WITHDRAWAL_ABOVE_MAXIMUM','WITHDRAWAL_RESERVE_REQUIRED','WITHDRAWAL_AMOUNT_BELOW_COMMISSION_MINIMUM','WITHDRAWAL_BENEFICIARY_REQUIRED','WITHDRAWAL_BENEFICIARY_NOT_FOUND'];
 		if(error instanceof Error&&known.includes(error.message)){
 			const messages:Record<string,string>={
 				WITHDRAWAL_BELOW_MINIMUM:`The minimum REAL withdrawal request is $${MIN_REAL_WITHDRAWAL_USD.toLocaleString('en-US')}.`,
@@ -268,8 +300,8 @@ export async function POST(req:Request){
 				WITHDRAWAL_RESERVE_REQUIRED:`Keep at least $${REQUIRED_REAL_WITHDRAWAL_RESERVE_USD.toLocaleString('en-US')} available after this request and other reservations.`,
 				WITHDRAWAL_AMOUNT_BELOW_COMMISSION_MINIMUM:'Withdrawal must be at least $0.05 so the 10% commission rounds to at least $0.01.',
 			};
-			const status=error.message==='IDEMPOTENCY_KEY_REUSED'?409:error.message==='DEPOSITS_DISABLED'||error.message==='ACCOUNT_RESTRICTED'||error.message==='BANK_ACCOUNT_FROZEN'||error.message==='WITHDRAWAL_DISABLED'||error.message==='REAL_KYC_REQUIRED'||error.message==='FIRST_TRADE_REQUIRED'?403:error.message==='WITHDRAWAL_RESERVE_REQUIRED'?409:400;
-			return NextResponse.json({error:error.message==='BANK_ACCOUNT_FROZEN'?'Your Aurevia REAL account is frozen and cannot request internal withdrawals.':messages[error.message]||error.message.replaceAll('_',' ').toLowerCase()},{status});
+			const status=error.message==='IDEMPOTENCY_KEY_REUSED'||error.message==='DEPOSIT_REFERENCE_ALREADY_USED'||error.message==='WITHDRAWAL_BENEFICIARY_NOT_FOUND'?409:error.message==='DEPOSITS_DISABLED'||error.message==='ACCOUNT_RESTRICTED'||error.message==='BANK_ACCOUNT_FROZEN'||error.message==='WITHDRAWAL_DISABLED'||error.message==='REAL_KYC_REQUIRED'||error.message==='FIRST_TRADE_REQUIRED'?403:error.message==='WITHDRAWAL_RESERVE_REQUIRED'?409:400;
+			return NextResponse.json({error:error.message==='BANK_ACCOUNT_FROZEN'?'Your Aurevia REMOTE account is frozen and cannot request internal withdrawals.':error.message==='WITHDRAWAL_BENEFICIARY_REQUIRED'?'Choose a saved bank beneficiary before submitting a withdrawal.':error.message==='DEPOSIT_REFERENCE_ALREADY_USED'?'This deposit reference has already been submitted for review.':messages[error.message]||error.message.replaceAll('_',' ').toLowerCase()},{status});
 		}
 		const code=error&&typeof error==='object'&&'code' in error?String(error.code):'';
 		if(['P1001','P1002','P1017','P2021','P2022'].includes(code))return NextResponse.json({error:'Funding service is temporarily unavailable.'},{status:503});

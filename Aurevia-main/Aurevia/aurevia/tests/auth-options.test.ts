@@ -359,6 +359,13 @@ describe('credentials authorization',()=>{
 				errorName:'Error',
 				referenceId:expect.stringMatching(/^[0-9a-f-]{36}$/i),
 			}));
+			expect(authMocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({
+				data:expect.objectContaining({
+					action:'LOGIN_FAILED',
+					entity:'LOGIN',
+					metadata:expect.objectContaining({reason:'AUTH_SERVICE_FAILURE:DATABASE_SCHEMA_MISMATCH:P2022'}),
+				}),
+			}));
 			expect(JSON.stringify(errorLog.mock.calls)).not.toContain('sensitive database exception detail');
 		}finally{
 			errorLog.mockRestore();
@@ -460,6 +467,33 @@ describe('database-backed session validation',()=>{
 
 		await expect(jwtCallback()({token} as never)).resolves.toMatchObject({id:'',role:undefined,sessionId:undefined});
 		expect(authMocks.queryRaw).toHaveBeenCalledOnce();
+	});
+
+	it('audits a fresh login whose server session cannot be validated',async()=>{
+		authMocks.queryRaw.mockResolvedValue([{
+			id:'user-1',
+			name:'User',
+			email:'user@example.invalid',
+			role:'USER',
+			status:'ACTIVE',
+			accountMode:'DEMO',
+			activeSessionId:null,
+			activeSessionUpdatedAt:null,
+			securitySessionId:null,
+			securitySessionLastActivityAt:null,
+		}]);
+		const user={id:'user-1',name:'User',email:'user@example.invalid',role:'USER',accountMode:'DEMO',sessionId:'opaque-token'};
+
+		await expect(jwtCallback()({token:{},user} as never)).resolves.toMatchObject({id:'',sessionId:undefined});
+
+		expect(authMocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({
+			data:expect.objectContaining({
+				action:'LOGIN_SESSION_VALIDATION_FAILED',
+				entity:'LOGIN',
+				entityId:'user-1',
+				metadata:expect.objectContaining({reason:'SECURITY_SESSION_NOT_ACTIVE'}),
+			}),
+		}));
 	});
 
 	it('revalidates session updates even when the previous database check was recent',async()=>{

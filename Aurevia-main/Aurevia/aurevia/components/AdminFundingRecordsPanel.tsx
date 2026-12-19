@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import {ArrowDown,ArrowUp,ExternalLink,RefreshCw,Trash2} from 'lucide-react';
+import {ArrowDown,ArrowUp,CircleX,ExternalLink,RefreshCw} from 'lucide-react';
 import {useSession} from 'next-auth/react';
 import {formatUsd} from '@/lib/currency-format';
 import {openPrivateFile} from '@/lib/private-file-client';
@@ -51,13 +51,13 @@ export default function AdminFundingRecordsPanel({title,description,type,initial
 		}catch(exception){setError(exception instanceof Error?exception.message:'Receipt unavailable.')}
 	}
 
-	async function deleteFunding(id:string){
-		if(!window.confirm('Delete this funding request and receipt permanently?'))return;
+	async function cancelFunding(id:string){
+		if(!window.confirm('Cancel this pending request? Its financial record and submitted evidence will remain on file.'))return;
 		try{
-			const response=await fetch(`/api/admin/funding/${encodeURIComponent(id)}`,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({confirmation:'DELETE'})});
-			const data=await response.json();if(!response.ok)throw new Error(data.error||'Unable to delete this funding request.');
+			const response=await fetch(`/api/admin/funding/${encodeURIComponent(id)}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({confirmation:'CANCEL'})});
+			const data=await response.json();if(!response.ok)throw new Error(data.error||'Unable to cancel this funding request.');
 			setRefresh(value=>value+1);
-		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to delete this funding request.')}
+		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to cancel this funding request.')}
 	}
 
 	return <div className="account-page admin-funding-records">
@@ -80,7 +80,7 @@ export default function AdminFundingRecordsPanel({title,description,type,initial
 					<td><span className="status-pill">{item.status.replaceAll('_',' ')}{item.verifiedAt?' · VERIFIED':''}</span></td>
 					<td>{new Date(item.settledAt||item.reviewedAt||item.createdAt).toLocaleString()}{item.settlementReference&&<small className="block break-all muted">Recorded reference · does not prove external settlement: {item.settlementReference}</small>}</td>
 					<td>{item.hasReceipt?<button type="button" className="text-link" onClick={()=>void openReceipt(item.id)}><ExternalLink size={13}/> Open</button>:'—'}</td>
-					<td><button type="button" className="text-link text-loss" aria-label="Delete funding request" onClick={()=>void deleteFunding(item.id)}><Trash2 size={14}/><span className="sr-only">Delete funding request</span></button></td>
+					<td>{['PENDING','PENDING_REVIEW'].includes(item.status)&&<button type="button" className="text-link text-loss" aria-label="Cancel pending funding request" onClick={()=>void cancelFunding(item.id)}><CircleX size={14}/><span className="sr-only">Cancel pending funding request</span></button>}</td>
 				</tr>)}
 				{!loading&&!result.items.length&&<tr><td colSpan={8} className="account-empty">No matching funding records.</td></tr>}
 			</tbody></table>

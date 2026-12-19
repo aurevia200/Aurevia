@@ -30,8 +30,21 @@ if(renderApplicationUrls){
 }
 const dev=process.env.NODE_ENV!=='production';
 const port=Number(process.env.PORT||3000);
+const isolatedE2EHost=(()=>{
+	try{
+		const databaseUrl=new URL(process.env.AUREVIA_E2E_DATABASE_URL||'');
+		const databaseName=decodeURIComponent(databaseUrl.pathname.replace(/^\/+/,''));
+		const localHosts=new Set(['localhost','127.0.0.1','::1']);
+		return ['postgresql:','postgres:'].includes(databaseUrl.protocol)
+			&&localHosts.has(databaseUrl.hostname)
+			&&/_e2e$/i.test(databaseName)
+			&&process.env.AUREVIA_E2E_APP_HOST==='127.0.0.1'
+			?'127.0.0.1'
+			:undefined;
+	}catch{return undefined}
+})();
 if(dev){
-	const localAppUrl=`http://localhost:${port}`;
+	const localAppUrl=`http://${isolatedE2EHost||'localhost'}:${port}`;
 	if((process.env.NEXTAUTH_URL&&process.env.NEXTAUTH_URL!==localAppUrl)||(process.env.NEXT_PUBLIC_APP_URL&&process.env.NEXT_PUBLIC_APP_URL!==localAppUrl)){
 		console.warn('Using local application URLs in development; ignoring configured URLs.');
 	}
@@ -88,7 +101,16 @@ async function startServer(){
       res.writeHead(503,{'Retry-After':'1'}).end('Service starting');
       return;
     }
-    handle(req,res);
+    void handle(req,res).catch(error=>{
+      if(req.aborted||res.destroyed)return;
+      console.error(`Next.js request handler failed (${safeErrorCode(error)}).`);
+      if(res.headersSent){
+        res.destroy();
+        return;
+      }
+      res.writeHead(500,{'Cache-Control':'no-store','Content-Type':'text/plain; charset=utf-8'});
+      res.end('Internal Server Error');
+    });
   });
   const io=new IOServer(http,{cors:{origin:publicUrl,credentials:true}});
   io.on('connection',socket=>{socket.emit('connected',{ok:true});});
@@ -201,8 +223,9 @@ async function startServer(){
   });
   http.once('close',()=>{stopTwelveDataStream?.();stopAlpacaStream?.()});
 
-  http.listen(port,'0.0.0.0',()=>{
-    console.log(`Aurevia Exchange HTTP server listening on 0.0.0.0:${port}`);
+  const host=isolatedE2EHost||'0.0.0.0';
+  http.listen(port,host,()=>{
+    console.log(`Aurevia Exchange HTTP server listening on ${host}:${port}`);
     void prepareApplication();
   });
 }

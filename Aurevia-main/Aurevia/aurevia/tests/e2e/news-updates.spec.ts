@@ -141,11 +141,13 @@ test('Aurevia TV keeps selected programs inside the platform',async({page})=>{
 
 	const stage=page.getByRole('region',{name:'Aurevia TV'});
 	await expect(stage.getByRole('heading',{name:'Aurevia market briefing video'})).toBeVisible();
+	await stage.locator('.news-tv-lineup-dropdown summary').click();
 	await expect(stage.getByRole('button',{name:/Market perspective from our video partners/})).toHaveAttribute('aria-pressed','false');
 	await stage.getByRole('button',{name:/Market perspective from our video partners/}).click();
 
 	await expect(stage.getByRole('heading',{name:'Market perspective from our video partners'})).toBeVisible();
 	await expect(stage.getByTitle('Market perspective from our video partners video')).toBeVisible();
+	await stage.locator('.news-tv-lineup-dropdown summary').click();
 	await expect(stage.getByRole('button',{name:/Market perspective from our video partners/})).toHaveAttribute('aria-pressed','true');
 });
 

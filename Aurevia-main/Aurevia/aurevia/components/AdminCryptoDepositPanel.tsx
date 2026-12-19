@@ -72,7 +72,7 @@ export default function AdminCryptoDepositPanel(){
 	async function review(deposit:Deposit,action:'MARK_MANUAL_REVIEW'|'MARK_CONFIRMED'|'INITIATE_APPROVAL'|'APPROVE_CREDIT'|'REJECT'|'FAIL'){
 		if(action==='REJECT'||action==='FAIL'){
 			if(reviewNote.trim().length<3){setError('Enter a review reason before rejecting or failing a deposit.');return}
-		}else if(reviewNote.trim().length<3){setError('Enter an independent review note before changing this deposit.');return}
+		}else if(reviewNote.trim().length<3){setError('Enter an administrator review note before changing this deposit.');return}
 		setBusy(true);setError('');
 		try{
 			const body:Record<string,string|number> = action==='REJECT'||action==='FAIL'?{action,id:deposit.id,reason:reviewNote.trim()}:{
@@ -82,14 +82,14 @@ export default function AdminCryptoDepositPanel(){
 			};
 			const response=await fetch('/api/admin/crypto/deposits',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 			const result=await response.json();if(!response.ok)throw new Error(result.error||'Unable to review crypto deposit.');
-			setMessage(action==='APPROVE_CREDIT'?'Single-administrator internal ledger credit posted.':'Crypto deposit review updated.');
+			setMessage(action==='APPROVE_CREDIT'||action==='INITIATE_APPROVAL'?'Manually verified deposit credited to the internal ledger.':'Crypto deposit review updated.');
 			setReviewNote('');setCreditUsd('');await load();
 		}catch(exception){setError(exception instanceof Error?exception.message:'Unable to review crypto deposit.')}
 		finally{setBusy(false)}
 	}
 
 	return <main className="account-page admin-wallet-operations">
-		<header className="account-heading"><div><span className="account-kicker">ADMIN · CRYPTO MANUAL REVIEW</span><h1>Crypto deposits</h1><p>Manage receiving addresses and independently reviewed deposit submissions. No blockchain provider or external settlement is implied.</p></div><button type="button" className="icon-action" aria-label="Refresh crypto deposits" onClick={()=>void load()}><RefreshCw size={15}/></button></header>
+		<header className="account-heading"><div><span className="account-kicker">ADMIN · CRYPTO MANUAL REVIEW</span><h1>Crypto deposits</h1><p>Manage receiving addresses and review submitted deposits. No blockchain provider or external settlement is implied.</p></div><button type="button" className="icon-action" aria-label="Refresh crypto deposits" onClick={()=>void load()}><RefreshCw size={15}/></button></header>
 		<div className="account-callout mb-4"><ShieldCheck size={17}/> Deposit addresses are application data. Users cannot prove payment by submitting a hash or copying an address. The authorized single administrator must independently verify evidence before an internal ledger credit.</div>
 		{error&&<div className="account-callout mb-3" role="alert">{error}</div>}
 		{message&&<div className="account-callout mb-3" role="status">{message}</div>}
@@ -109,14 +109,13 @@ export default function AdminCryptoDepositPanel(){
 			</section>
 			<section className="account-panel card p-5">
 				<div className="account-panel-title"><div><span className="account-kicker">NO AUTOMATIC BLOCKCHAIN VERIFICATION</span><h2><Activity size={17} className="gold"/> Review queue</h2></div></div>
-				<label className="mb-3 grid gap-1 text-sm">Independent administrator review note<input className="form-input" value={reviewNote} onChange={event=>setReviewNote(event.target.value)} maxLength={500} placeholder="Required for manual review and credit actions"/></label>
+				<label className="mb-3 grid gap-1 text-sm">Administrator review note<input className="form-input" value={reviewNote} onChange={event=>setReviewNote(event.target.value)} maxLength={500} placeholder="Required for manual review and credit actions"/></label>
 				<div className="grid gap-3 mb-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Observed confirmations<input className="form-input" type="number" min="0" max="1000" value={confirmations} onChange={event=>setConfirmations(event.target.value)}/></label><label className="grid gap-1 text-sm">USD credit amount<input className="form-input" type="number" min="0.01" step="0.01" value={creditUsd} onChange={event=>setCreditUsd(event.target.value)} placeholder="Gross USD before 10% fee"/></label></div>
 				<div className="transaction-history-list">{deposits.map(deposit=><div className="transaction-history-row" key={deposit.id}><span className="transaction-history-main"><b>{deposit.user.name||deposit.user.email}</b><small>{deposit.asset} · {deposit.network} · {deposit.status.replaceAll('_',' ')} · Hash: {deposit.transactionHash||'not submitted'}</small><time>{new Date(deposit.submittedAt).toLocaleString()} · Received address {deposit.receivingAddress.slice(0,18)}…</time></span><span className="transaction-history-amount">{deposit.amount} {deposit.asset}<small>{deposit.intendedUsdAmount?`Intended ${deposit.intendedUsdAmount} USD`: 'USD value not supplied'}</small></span><div className="flex flex-wrap justify-end gap-2">
 					{!['CREDITED','REJECTED','FAILED'].includes(deposit.status)&&<>
 						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'MARK_MANUAL_REVIEW')}>Manual review</button>
 						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'MARK_CONFIRMED')}>Record confirmations</button>
-						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'INITIATE_APPROVAL')}>First approval</button>
-						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'APPROVE_CREDIT')}>Second approval / credit</button>
+						<button type="button" className="text-link" disabled={busy||!['MANUAL_REVIEW','CONFIRMING','VERIFIED'].includes(deposit.status)} onClick={()=>void review(deposit,'APPROVE_CREDIT')}>Verify and credit internally</button>
 						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'REJECT')}>Reject</button>
 						<button type="button" className="text-link" disabled={busy} onClick={()=>void review(deposit,'FAIL')}>Fail</button>
 					</>}

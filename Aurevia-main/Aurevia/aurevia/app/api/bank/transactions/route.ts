@@ -3,7 +3,8 @@ import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {requireUser} from '@/lib/auth';
 import {db} from '@/lib/db';
-import {balance,ensureUserLedger} from '@/lib/ledger';
+import {balance} from '@/lib/ledger';
+import {ensureBankLedger} from '@/lib/platform-bank';
 import {jsonSafe} from '@/lib/serializers';
 
 const pageSize=20;
@@ -33,7 +34,7 @@ export async function GET(request:Request){
 		const user=await requireUser();
 		const profile=await db.user.findUnique({where:{id:user.id},select:{accountMode:true,status:true,role:true}});
 		if(!profile||profile.status!==UserStatus.ACTIVE||profile.role!=='USER')return NextResponse.json({error:'This account is unavailable.'},{status:403});
-		if(profile.accountMode!==AccountMode.REAL)return NextResponse.json({error:'Aurevia Bank is available in REAL mode only.'},{status:403});
+		if(profile.accountMode!==AccountMode.REAL)return NextResponse.json({error:'Aurevia Bank is available in REMOTE mode only.'},{status:403});
 		const params=new URL(request.url).searchParams;
 		const parsedPage=pageSchema.safeParse(params.get('page')??'1');
 		const parsedSearch=searchSchema.safeParse(params.get('search')??'');
@@ -44,7 +45,7 @@ export async function GET(request:Request){
 			return NextResponse.json({error:'Invalid statement page or filter.'},{status:400});
 		}
 
-		const account=await ensureUserLedger(db,user.id,AccountMode.REAL,'USD');
+		const account=await ensureBankLedger(db,user.id,'USD');
 		const conditions:Prisma.LedgerTransactionWhereInput[]=[
 			{accountMode:AccountMode.REAL,entries:{some:{accountId:account.id}}},
 		];
@@ -118,7 +119,7 @@ export async function GET(request:Request){
 		}),{headers:{'Cache-Control':'private, no-store'}});
 	}catch(error){
 		if(error instanceof Error&&error.message==='UNAUTHORIZED')return NextResponse.json({error:'Unauthorized'},{status:401});
-		console.error('Aurevia Bank transactions unavailable.',error instanceof Error?error.name:'UnknownError');
+		console.error('Aurevia Bank transactions unavailable.',error instanceof Prisma.PrismaClientKnownRequestError?error.code:error instanceof Error?error.name:'UnknownError');
 		return NextResponse.json({error:'Transaction history is temporarily unavailable.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
 	}
 }
