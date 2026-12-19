@@ -150,15 +150,17 @@ export async function loginAs(page:Page,email:string,password:string,options:{ac
 		await credentialCallbackResponse;
 		try{
 			await expect.poll(async()=>{
-				const response=await page.request.get('/api/auth/session');
-				if(!response.ok()){
-					sessionResponse=`Session endpoint returned HTTP ${response.status()}.`;
+				const session=await page.evaluate(async()=>{
+					const response=await fetch('/api/auth/session',{cache:'no-store'});
+					const body=await response.json() as {user?:{email?:unknown}};
+					return {status:response.status,email:typeof body.user?.email==='string'?body.user.email.toLowerCase():null};
+				});
+				if(session.status<200||session.status>=300){
+					sessionResponse=`Browser session endpoint returned HTTP ${session.status}.`;
 					return null;
 				}
-				const session=await response.json();
-				const sessionEmail=typeof session.user?.email==='string'?session.user.email.toLowerCase():null;
-				sessionResponse=`Session endpoint returned HTTP ${response.status()}${sessionEmail?` for ${sessionEmail}`:' without an authenticated user'}.`;
-				return sessionEmail;
+				sessionResponse=`Browser session endpoint returned HTTP ${session.status}${session.email?` for ${session.email}`:' without an authenticated user'}.`;
+				return session.email;
 			},{timeout:30000}).toBe(email.toLowerCase());
 		}catch{
 			await Promise.all(csrfResponseTasks);
